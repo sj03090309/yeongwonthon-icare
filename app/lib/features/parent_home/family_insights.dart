@@ -90,6 +90,15 @@ class _FamilyInsightsState extends State<FamilyInsights>
       reading = null;
       return;
     }
+    if (!androidRecoveryEnabled) {
+      reading = load(
+        widget.connection,
+        account,
+        widget.childId,
+        widget.analysis,
+      );
+      return;
+    }
     if (reading != null && identical(reading, _pendingRead)) return;
     late final Future<_Reading> request;
     request = load(widget.connection, account, widget.childId, widget.analysis)
@@ -119,7 +128,9 @@ class _FamilyInsightsState extends State<FamilyInsights>
     final to = _date(today);
     final me = await api.profile();
     if (api.supportId != account || me['id'] != account) {
-      throw const IcareRequestFailure('계정이 변경됐어요. 다시 로그인해 주세요.');
+      throw androidRecoveryEnabled
+          ? const IcareRequestFailure('계정이 변경됐어요. 다시 로그인해 주세요.')
+          : const FormatException('계정이 변경됐어요. 다시 로그인해 주세요.');
     }
     final entries = (me['children'] as List).cast<_Json>();
     final children = entries.map((c) => c['id'] as String).toList();
@@ -180,7 +191,9 @@ class _FamilyInsightsState extends State<FamilyInsights>
             if (widget.supportId != null)
               IconButton(
                 tooltip: '새로고침',
-                onPressed: retryReading,
+                onPressed: androidRecoveryEnabled
+                    ? retryReading
+                    : () => setState(reload),
                 icon: const Icon(Icons.refresh),
               ),
           ],
@@ -217,16 +230,19 @@ class _FamilyInsightsState extends State<FamilyInsights>
             )),
             future: reading,
             builder: (context, snap) {
-              if (snap.hasError) {
-                return RecoveryNotice.forFailure(
-                  IcareRequestFailure.from(snap.error!),
-                  title: '가족 정보를 불러오지 못했어요',
-                  onRetry: retryReading,
-                );
-              }
               if (snap.connectionState != ConnectionState.done &&
-                  !snap.hasData) {
+                  !snap.hasData &&
+                  (!androidRecoveryEnabled || !snap.hasError)) {
                 return const Center(child: CircularProgressIndicator());
+              }
+              if (snap.hasError) {
+                return androidRecoveryEnabled
+                    ? RecoveryNotice.forFailure(
+                        IcareRequestFailure.from(snap.error!),
+                        title: '가족 정보를 불러오지 못했어요',
+                        onRetry: retryReading,
+                      )
+                    : Text(snap.error.toString(), style: lettering(15));
               }
               final result = snap.requireData;
               if (result.child == null) {
@@ -277,11 +293,14 @@ class _FamilyInsightsState extends State<FamilyInsights>
                     ),
                   const SizedBox(height: 15),
                   if (result.error case final failure?)
-                    RecoveryNotice.forFailure(
-                      failure,
-                      title: analysis ? '이용 기록을 불러오지 못했어요' : '리포트를 불러오지 못했어요',
-                      onRetry: retryReading,
-                    )
+                    if (androidRecoveryEnabled)
+                      RecoveryNotice.forFailure(
+                        failure,
+                        title: analysis ? '이용 기록을 불러오지 못했어요' : '리포트를 불러오지 못했어요',
+                        onRetry: retryReading,
+                      )
+                    else
+                      Text(failure.message, style: lettering(15))
                   else if (analysis)
                     _Usage(result.data!, from: result.from, to: result.to)
                   else
@@ -342,6 +361,7 @@ class _GoalDialogState extends State<_GoalDialog> {
     setState(() {
       busy = true;
       message = null;
+      if (!androidRecoveryEnabled) failure = null;
     });
     try {
       final result = await widget.connection.get(path);
@@ -407,11 +427,16 @@ class _GoalDialogState extends State<_GoalDialog> {
           ),
           if (message != null) Text(message!),
           if (failure case final problem?)
-            RecoveryNotice.forFailure(
-              problem,
-              title: loaded ? '사용 목표를 저장하지 못했어요' : '사용 목표를 불러오지 못했어요',
-              onRetry: loaded ? null : load,
-            ),
+            if (androidRecoveryEnabled)
+              RecoveryNotice.forFailure(
+                problem,
+                title: loaded ? '사용 목표를 저장하지 못했어요' : '사용 목표를 불러오지 못했어요',
+                onRetry: loaded ? null : load,
+              )
+            else
+              Text(problem.message),
+          if (!androidRecoveryEnabled && !loaded && !busy)
+            TextButton(onPressed: load, child: const Text('다시 확인')),
         ],
       ),
     ),
@@ -438,6 +463,7 @@ class _Report extends StatelessWidget {
     'pending' => '이용 기록을 분석하고 있어요.',
     'insufficient' => '관심사를 정리하기에 이용 기록이 아직 부족해요.',
     'limited' || 'rate_limited' => '생성 한도에 도달했어요. 잠시 후 다시 확인하세요.',
+    'error' || 'failed' => '리포트를 만들지 못했어요. 잠시 후 다시 확인하세요.',
     _ => '현재 리포트 상태를 확인할 수 없어요.',
   };
   @override
@@ -448,8 +474,12 @@ class _Report extends StatelessWidget {
     final period = data['period'] as _Json?;
     final refresh = data['refreshStatus'] as String?;
     final stale = data['stale'] == true;
-    final failed = status == 'error' || status == 'failed';
-    final refreshFailed = stale && (refresh == 'error' || refresh == 'failed');
+    final failed =
+        androidRecoveryEnabled && (status == 'error' || status == 'failed');
+    final refreshFailed =
+        androidRecoveryEnabled &&
+        stale &&
+        (refresh == 'error' || refresh == 'failed');
     final contextLine = [
       if (generated != null)
         '${stale ? '이전 리포트' : '갱신'} ${_date(generated)} '

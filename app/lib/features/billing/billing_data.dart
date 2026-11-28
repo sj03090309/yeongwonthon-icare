@@ -147,6 +147,8 @@ class BillingData extends ChangeNotifier {
   bool get changing => _changing;
   IcareRequestFailure? get catalogFailure => _catalogFailure;
   IcareRequestFailure? get subscriptionFailure => _subscriptionFailure;
+  String? get catalogError => _catalogFailure?.message;
+  String? get subscriptionError => _subscriptionFailure?.message;
   String? get changeError => _changeError;
 
   void setSession(String? account, {Object? subscription}) {
@@ -187,10 +189,16 @@ class BillingData extends ChangeNotifier {
   String _message(Object error, String fallback) =>
       error is BillingRequestFailure ? error.message : fallback;
 
+  IcareRequestFailure _readFailure(Object error, String legacyFallback) =>
+      androidRecoveryEnabled
+      ? IcareRequestFailure.from(error)
+      : IcareRequestFailure(_message(error, legacyFallback));
+
   Future<void> refreshCatalog() async {
     if (!connected || _loadingCatalog) return;
     final version = _sessionVersion;
     _loadingCatalog = true;
+    if (!androidRecoveryEnabled) _catalogFailure = null;
     notifyListeners();
     try {
       if (!_owns(version)) return;
@@ -201,7 +209,7 @@ class BillingData extends ChangeNotifier {
       }
     } catch (error) {
       if (_owns(version)) {
-        _catalogFailure = IcareRequestFailure.from(error);
+        _catalogFailure = _readFailure(error, '이용권 상품을 읽을 수 없어요.');
       }
     } finally {
       if (_owns(version)) {
@@ -215,6 +223,7 @@ class BillingData extends ChangeNotifier {
     if (!connected || _loadingSubscription || _changing) return;
     final version = _sessionVersion;
     _loadingSubscription = true;
+    if (!androidRecoveryEnabled) _subscriptionFailure = null;
     notifyListeners();
     try {
       if (!_owns(version)) return;
@@ -227,7 +236,7 @@ class BillingData extends ChangeNotifier {
       }
     } catch (error) {
       if (_owns(version)) {
-        _subscriptionFailure = IcareRequestFailure.from(error);
+        _subscriptionFailure = _readFailure(error, '현재 이용권을 확인할 수 없어요.');
       }
     } finally {
       if (_owns(version)) {

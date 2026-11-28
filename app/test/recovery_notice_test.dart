@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -90,6 +91,41 @@ void main() {
     expect(find.text('주말 가족 산책'), findsOneWidget);
     expect(find.text('게시글을 불러오지 못했어요'), findsNothing);
   });
+
+  testWidgets('Android 외 플랫폼에서는 커뮤니티 오류의 기존 안내와 버튼을 표시한다', (tester) async {
+    final api = CommunityConnection(
+      'https://example.test',
+      client: MockClient(
+        (request) async => switch (request.url.path) {
+          '/v1/sessions/demo' => _response({
+            'token': 'session',
+            'user': {'id': 'parent'},
+          }),
+          '/v1/posts' => _response({}, status: 503),
+          _ => fail('예상하지 않은 경로 ${request.url.path}'),
+        },
+      ),
+    );
+    addTearDown(api.dispose);
+    await api.signIn('code');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectedCommunity(
+            connection: api,
+            supportId: api.supportId,
+            visible: true,
+            openAccount: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('요청을 처리하지 못했어요. 다시 시도해 주세요.'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '다시 불러오기'), findsOneWidget);
+    expect(find.byType(RecoveryNotice), findsNothing);
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
 
   testWidgets('좁은 화면에서도 큰 글자와 동작 줄이기 설정을 적용한다', (tester) async {
     tester.view.physicalSize = const Size(300, 640);
