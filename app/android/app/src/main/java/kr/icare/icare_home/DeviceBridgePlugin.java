@@ -13,6 +13,7 @@ import android.os.UserManager;
 import android.provider.Settings;
 
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -67,6 +68,22 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
             case "queryDailyUsage":
                 queryDailyUsage(call, result);
                 break;
+            case "getCollectionPeriods": {
+                ZoneId zone = ZoneId.systemDefault();
+                List<Map<String, Object>> periods = new ArrayList<>();
+                for (CollectionPeriods.Period period : CollectionPeriods.recentDays(Instant.now(), zone)) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("fromUtcMs", period.from.toEpochMilli());
+                    item.put("toUtcMs", period.to.toEpochMilli());
+                    periods.add(item);
+                }
+                Map<String, Object> response = new LinkedHashMap<>();
+                response.put("status", "ok");
+                response.put("timeZone", zone.getId());
+                response.put("periods", periods);
+                result.success(response);
+                break;
+            }
             default:
                 result.notImplemented();
         }

@@ -5,6 +5,33 @@ import 'package:icare_home/platform/device_bridge.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('collection periods retain native timezone and boundaries', () async {
+    const channel = MethodChannel('icare/device/v1');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'getCollectionPeriods');
+          return {
+            'timeZone': 'Asia/Seoul',
+            'periods': [
+              {'fromUtcMs': 1, 'toUtcMs': 2},
+            ],
+          };
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    final result = await DeviceBridge(android: true).getCollectionPeriods();
+    expect(result['timeZone'], 'Asia/Seoul');
+    expect(result['periods'], [
+      {'fromUtcMs': 1, 'toUtcMs': 2},
+    ]);
+    expect(
+      (await DeviceBridge(android: false).getCollectionPeriods())['status'],
+      'unsupported',
+    );
+  });
+
   test(
     'non-Android devices report unsupported without invoking a channel',
     () async {
