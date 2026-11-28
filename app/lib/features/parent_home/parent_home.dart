@@ -78,6 +78,9 @@ class _ParentHomeState extends State<ParentHome>
   void selectTab(int value) {
     if (value == tab) return;
     setState(() => tab = value);
+    if (value == 0 && community?.supportId != null) {
+      unawaited(parentData!.refresh());
+    }
     HapticFeedback.selectionClick();
     if (!MediaQuery.disableAnimationsOf(context)) {
       tabTransition.forward(from: 0);
