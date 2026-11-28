@@ -36,25 +36,39 @@ class _ParentHomeState extends State<ParentHome>
   late final tabOpacity = tabTransition
       .drive(CurveTween(curve: Curves.easeOutCubic))
       .drive(Tween(begin: .82, end: 1.0));
-  static const apiBase = String.fromEnvironment(
+  static const _configuredApiBase = String.fromEnvironment(
     'ICARE_API_BASE_URL',
     defaultValue: kIsWeb ? '/' : (kDebugMode ? 'http://127.0.0.1:8811' : ''),
   );
+  static bool get _isIOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  static String get apiBase {
+    if (!_isIOS || kDebugMode) return _configuredApiBase;
+    final uri = Uri.tryParse(_configuredApiBase);
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
+        ? _configuredApiBase
+        : '';
+  }
+
   String? selectedChild;
   late final CommunityConnection? community;
 
   @override
   void initState() {
     super.initState();
+    final base = apiBase;
     community =
         widget.connection ??
-        (widget.designPreview || apiBase.isEmpty
+        (widget.designPreview || base.isEmpty
             ? null
             : CommunityConnection(
-                apiBase,
+                base,
                 sessionStore:
-                    !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                    ? SecureSessionStore('$apiBase#parent')
+                    _isIOS ||
+                        (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.android)
+                    ? SecureSessionStore('$base#parent')
                     : null,
               ));
     community?.addListener(accountChanged);

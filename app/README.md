@@ -1,6 +1,6 @@
 # 아이케어 부모 앱
 
-Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
+Android와 iOS 부모 앱은 `app/lib`의 Flutter 화면과 테마를 공유한다. 홈은 **B · 관심사 먼저** 구성이다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
 
 ## 화면 동작
 
@@ -37,7 +37,7 @@ A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 �
 
 ## 실행
 
-Flutter 3.50.1, Dart 3.14, Android 10(API 29) 이상을 사용한다. 저장소 루트에서 로컬 서버를 실행하면 맥의 브라우저와 Android 앱이 같은 Dart 게이트웨이를 거쳐 Go API에 접근한다. [서버 실행과 접속 코드 설정](../admin_server/README.md#부모-앱과-로컬-api)
+Flutter 3.50.1과 Dart 3.14를 사용한다. Android 10(API 29) 이상과 iOS 15 이상을 대상으로 한다. 모바일 앱과 맥의 브라우저는 같은 Dart 게이트웨이를 거쳐 Go API에 접근한다. [서버 실행과 접속 코드 설정](../admin_server/README.md#부모-앱과-로컬-api)
 
 | 화면 | 보호자 세션으로 읽는 경로 | 표시하는 데이터 |
 |---|---|---|
@@ -53,10 +53,27 @@ adb -s <기기-ID> reverse tcp:8811 tcp:8811
 flutter run -d <기기-ID>
 ```
 
-다른 서버는 `--dart-define=ICARE_API_BASE_URL=https://...`로 지정한다. Android 릴리스에는 HTTPS 주소를 명시한다. 웹 기본 주소는 앱을 제공한 출처다. 별도 포트에서 `flutter run -d chrome`을 실행하면 그 포트가 앱의 출처이므로, 로컬 API 확인에는 위의 동일 출처 부모 앱을 사용한다.
+**iOS Simulator**는 Xcode와 iOS Simulator 런타임이 필요하다. 맥에서 로컬 서버를 실행하면 iOS 디버그 앱이 기본 주소 `http://127.0.0.1:8811`로 접속한다.
 
-‘내 정보’에서 보호자 세션을 열고 ‘자녀 연결 코드 발급’을 누른다. 자녀 기기의 ‘내 정보’에서 ‘자녀 기기 연결’을 열어 자녀 테스트 계정으로 접속하고 코드를 입력한 뒤 사용량 공유에 동의한다. Android 부모와 자녀 세션은 각각 기기의 보안 저장소에 보관하고 시작 시 서버에서 확인한다. 다른 플랫폼의 세션은 실행 중에만 유지한다. [가족·동의·사용량 계약](../server/README.md)
+```sh
+flutter devices
+flutter run -d <iOS-Simulator-ID>
+flutter build ios --simulator --debug
+```
+
+실제 iPhone에서 실행할 때는 Xcode의 `Runner` 대상에 Apple 서명 팀을 설정하고 기기에서 접근할 수 있는 HTTPS API 주소를 지정한다. 다른 서버는 `--dart-define=ICARE_API_BASE_URL=https://...`로 지정한다. Android 릴리스와 iOS 프로파일·릴리스에는 HTTPS 주소를 명시한다. 웹 기본 주소는 앱을 제공한 출처다. 별도 포트에서 `flutter run -d chrome`을 실행하면 그 포트가 앱의 출처이므로, 로컬 API 확인에는 위의 동일 출처 부모 앱을 사용한다.
+
+Android 또는 iOS 부모 앱의 ‘내 정보’에서 보호자 세션을 열고 ‘자녀 연결 코드 발급’을 누른다. 자녀의 Android 기기에서 ‘자녀 기기 연결’을 열어 자녀 테스트 계정으로 접속하고 코드를 입력한 뒤 사용량 공유에 동의한다. 부모 앱은 자녀의 Android 기기가 서버에 보낸 이용 기록과 리포트를 조회한다. Android 부모·자녀 세션과 iOS 부모 세션은 각각 기기의 보안 저장소에 보관하고 시작 시 서버에서 확인한다. 웹 세션은 실행 중에만 유지한다. [가족·동의·사용량 계약](../server/README.md)
 
 자녀 Android 화면에서 ‘사용정보 접근 설정’을 열어 권한을 허용한 뒤 ‘이용 기록 보내기’를 누른다. 최근 7일 안에서 OS가 제공한 이용 통계를 부분 관측(`partial`)으로 전송한다. 서버에서 확인한 시각을 사용해 기기와 서버의 시계 차이를 보정한 뒤 조회한다. 공개 앱 목록에 없는 앱의 이용량은 ‘기타’로 합산한다. 가족 연결과 수집 동의를 확인하면 Android가 즉시 수집을 예약하고 이후 최소 15분 간격으로 다시 시도한다. 실제 실행 시각은 Android의 배터리 정책에 따라 늦어질 수 있다. 수동 전송 버튼도 같은 대기열을 사용한다.
 
 수집 동의를 철회하면 자녀 기기는 전송을 중단하고 대기 중인 사용량을 지운다. 오프라인 철회 요청은 기기에 저장하고 서버에 다시 연결되면 재시도할 수 있다. 부모의 기록 조회는 서버가 철회를 처리하면 차단된다.
+
+## 검증
+
+`app` 폴더에서 `flutter analyze`와 `flutter test`를 실행한다. PR CI는 Android APK와 iOS 시뮬레이터 앱을 모두 빌드하고 iPhone 시뮬레이터에서 아래 통합 테스트를 실행한다. 이 테스트는 기기 안의 로컬 테스트 서버를 사용하며, 보호자 로그인·가족 코드 발급·분석·커뮤니티 상세·가상 플랜 변경·세션 복원을 확인한다.
+
+```sh
+flutter test -d <기기-ID> integration_test/parent_flow_test.dart \
+  --dart-define=ICARE_API_BASE_URL=http://127.0.0.1:18811
+```
