@@ -66,6 +66,50 @@ void main() {
     expect(connection.restoreFailure, isNull);
   });
 
+  test('a restore retry shares an in-progress explicit sign-in', () async {
+    final storage = MemorySessionStore()
+      ..value = jsonEncode({'token': 'saved-token', 'id': 'saved-parent'});
+    final signInStarted = Completer<void>();
+    final signInResponse = Completer<http.Response>();
+    var reads = 0;
+    final connection = CommunityConnection(
+      'https://example.test',
+      sessionStore: storage,
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/sessions/demo')) {
+          signInStarted.complete();
+          return signInResponse.future;
+        }
+        if (++reads == 1) return http.Response('{}', 503);
+        expect(request.headers['authorization'], 'Bearer new-token');
+        return http.Response(
+          jsonEncode({'id': 'new-parent', 'role': 'parent'}),
+          200,
+        );
+      }),
+    );
+    addTearDown(connection.dispose);
+    await connection.restore();
+    final signIn = connection.signIn('test');
+    await signInStarted.future;
+    final retry = connection.retryRestore();
+    signInResponse.complete(
+      http.Response(
+        jsonEncode({
+          'token': 'new-token',
+          'user': {'id': 'new-parent'},
+        }),
+        200,
+      ),
+    );
+    await Future.wait([signIn, retry]);
+
+    expect(reads, 1);
+    expect(connection.supportId, 'new-parent');
+    expect(connection.restoreFailure, isNull);
+    expect((await connection.get('me'))['id'], 'new-parent');
+  });
+
   test('rejects a child session when restoring a parent account', () async {
     final storage = MemorySessionStore()
       ..value = jsonEncode({'token': 'child-token'});

@@ -186,20 +186,20 @@ class _FamilyInsightsState extends State<FamilyInsights>
           ],
         ),
         const SizedBox(height: 12),
-        if (widget.connection.restoreFailure case final failure?
-            when widget.supportId == null)
-          RecoveryNotice.forFailure(
-            failure,
-            title: '연결된 계정을 확인하지 못했어요',
-            onRetry: widget.connection.retryRestore,
-          )
-        else if (widget.supportId == null) ...[
-          Text(
-            analysis
-                ? '자녀의 이용 기록을 확인하려면 로그인하세요.'
-                : '로그인하면 연결한 자녀의 관심사 리포트를 볼 수 있어요.',
-            style: lettering(15),
-          ),
+        if (widget.supportId == null) ...[
+          if (widget.connection.restoreFailure case final failure?)
+            RecoveryNotice.forFailure(
+              failure,
+              title: '연결된 계정을 확인하지 못했어요',
+              onRetry: widget.connection.retryRestore,
+            )
+          else
+            Text(
+              analysis
+                  ? '자녀의 이용 기록을 확인하려면 로그인하세요.'
+                  : '로그인하면 연결한 자녀의 관심사 리포트를 볼 수 있어요.',
+              style: lettering(15),
+            ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(

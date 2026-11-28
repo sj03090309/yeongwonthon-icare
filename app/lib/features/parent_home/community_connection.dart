@@ -56,6 +56,7 @@ class CommunityConnection extends ChangeNotifier {
   String? _token, supportId;
   bool _closed = false;
   Future<void>? _restoration;
+  Future<void>? _signIn;
   bool _retryingRestore = false;
   IcareRequestFailure? _restoreFailure;
   BillingData? _billing;
@@ -231,6 +232,9 @@ class CommunityConnection extends ChangeNotifier {
   Future<void> restore() => _restoration ??= _restore();
 
   Future<void> retryRestore() {
+    if (_signIn case final signingIn?) {
+      return signingIn.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    }
     if (_restoreFailure == null || _retryingRestore) return restore();
     _retryingRestore = true;
     return _restoration = _restore().whenComplete(() {
@@ -266,6 +270,7 @@ class CommunityConnection extends ChangeNotifier {
       }
       if (_closed) return;
       supportId = id;
+      _restoreFailure = null;
       _billing?.setSession(id, subscription: me['subscription']);
       notifyListeners();
       try {
@@ -429,7 +434,12 @@ class CommunityConnection extends ChangeNotifier {
     );
   }
 
-  Future<void> signIn(String code) async {
+  Future<void> signIn(String code) =>
+      _signIn ??= _connect(code).whenComplete(() {
+        _signIn = null;
+      });
+
+  Future<void> _connect(String code) async {
     await _restoration;
     if (_closed) return;
     final result = await _request(
@@ -542,7 +552,7 @@ class _ParentAccountState extends State<ParentAccount> {
     try {
       if (widget.connection.supportId == null) {
         await widget.connection.signIn(code.text.trim());
-        code.clear();
+        if (mounted) code.clear();
       }
     } catch (e) {
       if (mounted) setState(() => error = IcareRequestFailure.from(e));

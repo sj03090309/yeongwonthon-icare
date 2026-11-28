@@ -76,6 +76,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   }
 
   Future<void> _restore({bool retry = false}) async {
+    if (retry) setState(() => restoring = true);
     try {
       await _refreshCapabilities();
       if (retry) {
@@ -294,16 +295,17 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        if (restoring)
+        if (restoring && widget.connection.restoreFailure == null)
           const Center(child: CircularProgressIndicator())
-        else if (widget.connection.restoreFailure case final failure?
-            when widget.connection.supportId == null)
-          RecoveryNotice.forFailure(
-            failure,
-            title: '연결된 계정을 확인하지 못했어요',
-            onRetry: () => _restore(retry: true),
-          )
         else if (widget.connection.supportId == null) ...[
+          if (widget.connection.restoreFailure case final failure?) ...[
+            RecoveryNotice.forFailure(
+              failure,
+              title: '연결된 계정을 확인하지 못했어요',
+              onRetry: busy ? null : () => _restore(retry: true),
+            ),
+            const SizedBox(height: 16),
+          ],
           const Text('자녀 테스트 계정으로 접속해 주세요.'),
           TextField(
             controller: accessCode,
@@ -311,7 +313,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             decoration: const InputDecoration(labelText: '테스트 접속 코드'),
           ),
           FilledButton(
-            onPressed: busy
+            onPressed: busy || restoring
                 ? null
                 : () => _perform(() async {
                     await widget.connection.signIn(accessCode.text.trim());
