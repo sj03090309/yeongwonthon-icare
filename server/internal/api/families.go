@@ -226,11 +226,43 @@ func (s *Server) updateConsent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "INVALID_REQUEST")
 		return
 	}
+	keys := r.Header.Values("Idempotency-Key")
+	key := ""
+	if len(keys) > 0 {
+		key = keys[0]
+		if len(keys) != 1 || body.Enabled || !validConsentRequestKey(key) {
+			writeError(w, 422, "INVALID_REQUEST")
+			return
+		}
+	}
 	if body.Scopes == nil {
 		body.Scopes = []string{}
 	}
 	scopes, _ := json.Marshal(body.Scopes)
-	result, err := s.db.ExecContext(r.Context(), "UPDATE consents SET version=?, scopes=?, enabled=? WHERE child_id=?", body.Version, string(scopes), body.Enabled, u.ID)
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	defer tx.Rollback()
+	payload, _ := json.Marshal(body)
+	if key != "" {
+		var previous string
+		err = tx.QueryRowContext(r.Context(), "SELECT payload_hash FROM consent_requests WHERE child_id=? AND request_key=?", u.ID, hashed(key)).Scan(&previous)
+		if err == nil {
+			if previous != hashed(string(payload)) {
+				writeError(w, 409, "CONFLICT")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"activeScopes": []string{}, "duplicate": true})
+			return
+		}
+		if err != sql.ErrNoRows {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+	}
+	result, err := tx.ExecContext(r.Context(), "UPDATE consents SET version=?, scopes=?, enabled=? WHERE child_id=?", body.Version, string(scopes), body.Enabled, u.ID)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
@@ -244,8 +276,34 @@ func (s *Server) updateConsent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "FORBIDDEN")
 		return
 	}
+	if key != "" {
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO consent_requests VALUES(?,?,?)", u.ID, hashed(key), hashed(string(payload))); err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
 	if !body.Enabled {
 		body.Scopes = []string{}
 	}
-	writeJSON(w, 200, map[string]any{"activeScopes": body.Scopes})
+	response := map[string]any{"activeScopes": body.Scopes}
+	if key != "" {
+		response["duplicate"] = false
+	}
+	writeJSON(w, 200, response)
+}
+
+func validConsentRequestKey(key string) bool {
+	if len(key) == 0 || len(key) > 128 {
+		return false
+	}
+	for _, c := range key {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':') {
+			return false
+		}
+	}
+	return true
 }

@@ -60,6 +60,15 @@ go run ./cmd/server
 | `GET /v1/posts`, `GET /v1/posts/{postID}` | 게시글 목록 및 상세 조회. `source=live` 또는 `synthetic`을 지정하면 목록·본문·댓글을 해당 출처로 제한한다. 생략하면 기존 전체 출처를 조회한다. |
 | `DELETE /v1/me/activity-data` | 자녀 수집 동의 철회 및 저장된 사용량·리포트 삭제 |
 
+`PUT /v1/me/consent`의 철회 요청(`enabled: false`)에는 선택적으로
+`Idempotency-Key` 헤더를 지정할 수 있습니다. 키는 최대 128자의 영문, 숫자,
+`-`, `_`, `.`, `:`로 구성하며 재시도할 때 같은 키와 본문을 사용합니다.
+같은 자녀의 처리된 요청을 재전송하면 동의 상태를 다시 변경하지 않고 원래 철회
+결과인 `activeScopes: []`와 `duplicate: true`를 반환합니다. 이 값은 현재 동의
+상태가 아닙니다. 같은 키로 다른 본문을 보내면 `409`를 반환합니다. 처음 도착한
+철회는 처리 시점의 동의를 변경하므로, 키만으로 아직 처리되지 않은 오래된 요청의
+순서를 판단할 수는 없습니다. 헤더 없는 기존 요청은 이전과 같이 동작합니다.
+
 사용량 배치는 `batchId`, `deviceId`, `source`, `consentVersion`, `period`,
 `usage`를 포함합니다. `period`는 시간대가 포함된 RFC 3339 `from`·`to`와
 IANA `timeZone`을 사용합니다. 사용량 행의 `localDate`는 해당 시간대의
