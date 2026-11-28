@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'community_post_page.dart';
 import 'design.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -308,19 +309,11 @@ class _PostPageState extends State<_PostPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('게시글'),
-      actions: [
-        IconButton(
-          tooltip: '새로고침',
-          icon: const Icon(Icons.refresh),
-          onPressed: () =>
-              setState(() => post = widget.connection._request(widget.path)),
-        ),
-      ],
-    ),
-    body: FutureBuilder<_Json>(
+  Widget build(BuildContext context) => CommunityPostPage(
+    onRefresh: () => setState(() {
+      post = widget.connection._request(widget.path);
+    }),
+    content: FutureBuilder<_Json>(
       future: post,
       builder: (context, result) {
         if (result.connectionState != ConnectionState.done) {
@@ -331,16 +324,11 @@ class _PostPageState extends State<_PostPage> {
         }
         final item = result.data!,
             comments = (item['commentItems'] as List? ?? []).cast<_Json>();
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(item['title'], style: lettering(23, weight: FontWeight.w800)),
-            Text(
-              item['authorAlias'],
-              style: lettering(13, color: Palette.muted),
-            ),
-            const SizedBox(height: 16),
-            Text(item['body'], style: lettering(16)),
+        return CommunityPostArticle(
+          title: item['title'] as String,
+          byline: item['authorAlias'] as String,
+          body: item['body'] as String,
+          footer: [
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(

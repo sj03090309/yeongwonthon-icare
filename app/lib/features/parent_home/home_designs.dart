@@ -3,37 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'design.dart';
 
 class HomeBody extends StatelessWidget {
-  const HomeBody({
-    super.key,
-    required this.design,
-    required this.onTopic,
-    required this.onUsage,
-  });
-  final HomeDesign design;
+  const HomeBody({super.key, required this.onTopic});
   final ValueChanged<Topic> onTopic;
-  final VoidCallback onUsage;
 
   @override
   Widget build(BuildContext context) {
-    final features = switch (design) {
-      HomeDesign.conversation => <Widget>[
-        const SituationLine(),
-        QuestionPanel(onOpen: () => onTopic(Topic.game), featured: true),
-        TopicLinks(onTopic: onTopic),
-      ],
-      HomeDesign.interests => <Widget>[
-        InterestShelf(onTopic: onTopic),
-        QuestionPanel(onOpen: () => onTopic(Topic.game)),
-        const SituationLine(),
-      ],
-      HomeDesign.records => <Widget>[
-        RecordsPanel(onOpen: () => onTopic(Topic.game)),
-        QuestionPanel(onOpen: () => onTopic(Topic.game)),
-        TopicLinks(onTopic: onTopic),
-      ],
-    };
     return ListView(
-      key: ValueKey(design),
       primary: false,
       padding: EdgeInsets.fromLTRB(
         20,
@@ -49,11 +24,11 @@ class HomeBody extends StatelessWidget {
           style: lettering(13, color: Palette.muted),
         ),
         const SizedBox(height: 16),
-        for (final feature in features) ...[
-          feature,
-          const SizedBox(height: 14),
-        ],
-        UsageEntry(onOpen: onUsage),
+        InterestShelf(onTopic: onTopic),
+        const SizedBox(height: 14),
+        QuestionPanel(onOpen: () => onTopic(Topic.game)),
+        const SizedBox(height: 14),
+        const SituationLine(),
       ],
     );
   }
@@ -72,9 +47,8 @@ class SituationLine extends StatelessWidget {
 }
 
 class QuestionPanel extends StatelessWidget {
-  const QuestionPanel({super.key, required this.onOpen, this.featured = false});
+  const QuestionPanel({super.key, required this.onOpen});
   final VoidCallback onOpen;
-  final bool featured;
 
   @override
   Widget build(BuildContext context) {
@@ -85,27 +59,20 @@ class QuestionPanel extends StatelessWidget {
       bottomRight: Radius.circular(20),
     );
     return Material(
-      color: featured ? Palette.butter : Palette.white,
+      color: Palette.white,
       borderRadius: shape,
       child: InkWell(
         borderRadius: shape,
         onTap: onOpen,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            featured ? 21 : 17,
-            featured ? 19 : 13,
-            17,
-            featured ? 17 : 13,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(
-                    featured
-                        ? Icons.forum_outlined
-                        : Icons.chat_bubble_outline_rounded,
+                  const Icon(
+                    Icons.chat_bubble_outline_rounded,
                     size: 18,
                     color: Palette.forest,
                   ),
@@ -118,17 +85,13 @@ class QuestionPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              SizedBox(height: featured ? 12 : 7),
+              const SizedBox(height: 7),
               Text(
                 Topic.game.question.replaceFirst(' ', '\n'),
                 semanticsLabel: Topic.game.question,
-                style: lettering(
-                  featured ? 27 : 20,
-                  weight: FontWeight.w800,
-                  height: 1.35,
-                ),
+                style: lettering(20, weight: FontWeight.w800, height: 1.35),
               ),
-              SizedBox(height: featured ? 14 : 7),
+              const SizedBox(height: 7),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -354,37 +317,4 @@ class RecordsPanel extends StatelessWidget {
       ),
     );
   }
-}
-
-class UsageEntry extends StatelessWidget {
-  const UsageEntry({super.key, required this.onOpen});
-  final VoidCallback onOpen;
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onOpen,
-      borderRadius: BorderRadius.circular(10),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 50),
-        child: Row(
-          children: [
-            const Icon(Icons.timer_outlined, color: Palette.forest, size: 21),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '사용관리',
-                style: lettering(16, weight: FontWeight.w700),
-              ),
-            ),
-            Text(
-              '오늘 ${durationText(todayMinutes)}',
-              style: lettering(14, color: Palette.muted),
-            ),
-            const Icon(Icons.chevron_right_rounded, size: 20),
-          ],
-        ),
-      ),
-    ),
-  );
 }

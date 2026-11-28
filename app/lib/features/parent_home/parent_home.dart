@@ -2,18 +2,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
 import 'community_connection.dart';
+import 'community_post_page.dart';
 import 'home_designs.dart';
 import 'parent_tab_bar.dart';
 
 class ParentHome extends StatefulWidget {
-  const ParentHome({super.key, required this.initialDesign});
-  final HomeDesign initialDesign;
+  const ParentHome({super.key});
   @override
   State<ParentHome> createState() => _ParentHomeState();
 }
 
 class _ParentHomeState extends State<ParentHome> {
-  late HomeDesign design = widget.initialDesign;
   int tab = 0;
   static const apiBase = String.fromEnvironment('ICARE_API_BASE_URL');
   late final CommunityConnection? community;
@@ -91,19 +90,6 @@ class _ParentHomeState extends State<ParentHome> {
     ]);
   }
 
-  void showUsage() => showPanel('사용관리', [
-    Text(
-      '오늘 사용 ${durationText(todayMinutes)}',
-      style: lettering(21, weight: FontWeight.w700),
-    ),
-    for (final topic in Topic.values)
-      detail(
-        topic == Topic.video ? 'YouTube' : topic.title,
-        '오늘 ${topic.today}분',
-      ),
-    detail('관리 목표', '오늘의 목표는 2시간이에요. 이 시안에서는 목표만 표시해요.'),
-  ]);
-
   Widget detail(String title, String body) => Padding(
     padding: const EdgeInsets.only(top: 12, bottom: 5),
     child: Column(
@@ -153,27 +139,24 @@ class _ParentHomeState extends State<ParentHome> {
           RecordsPanel(onOpen: () => showTopic(Topic.game)),
           const SizedBox(height: 16),
           TopicLinks(onTopic: showTopic),
-          UsageEntry(onOpen: showUsage),
         ],
         if (index == 2) ...[
           Text('관심사와 관련된 글', style: lettering(18, weight: FontWeight.w700)),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('종이 블록으로 집을 만들었어요'),
+            title: const Text(CommunityPostPage.exampleTitle),
             subtitle: const Text('마인크래프트  ·  예시 게시글'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showPanel('종이 블록으로 집을 만들었어요', [
-              Text('예시 게시글', style: lettering(14, color: Palette.muted)),
-              detail(
-                '함께한 활동',
-                '종이에 그린 블록을 오려 아이가 상상한 집을 함께 만들었어요. 어떤 방을 더하고 싶은지 물어보니 이야기가 이어졌어요.',
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => const CommunityPostPage.example(),
               ),
-            ]),
+            ),
           ),
         ],
         if (index == 3) ...[
           detail('가족', '하린 · 부모 화면 예시'),
-          detail('화면에 쓰인 기록', '세 디자인 모두 같은 합성 기록을 사용해요.'),
+          detail('화면에 쓰인 기록', '화면에 표시한 이용시간과 관심사는 예시 데이터예요.'),
           detail('글자 크기', '기기의 글자 크기 설정에 맞춰 본문이 커져요.'),
         ],
       ],
@@ -187,58 +170,18 @@ class _ParentHomeState extends State<ParentHome> {
       bottom: false,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 12, 5),
-            child: Row(
-              children: [
-                const Icon(Icons.forum_rounded, color: Palette.brand, size: 23),
-                const Spacer(),
-                PopupMenuButton<HomeDesign>(
-                  tooltip: '디자인 변경',
-                  initialValue: design,
-                  onSelected: (value) => setState(() {
-                    design = value;
-                    tab = 0;
-                  }),
-                  itemBuilder: (_) => [
-                    for (final value in HomeDesign.values)
-                      PopupMenuItem(
-                        value: value,
-                        child: Text('${value.code} · ${value.label}'),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '시안 ${design.code}',
-                            style: lettering(14, color: Palette.muted),
-                          ),
-                          const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 18,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Icon(Icons.forum_rounded, color: Palette.brand, size: 23),
             ),
           ),
           Expanded(
             child: IndexedStack(
               index: tab,
               children: [
-                HomeBody(
-                  design: design,
-                  onTopic: showTopic,
-                  onUsage: showUsage,
-                ),
+                HomeBody(onTopic: showTopic),
                 for (var i = 1; i < ParentTabBar.tabs.length; i++)
                   Builder(builder: (context) => secondaryTab(context, i)),
               ],

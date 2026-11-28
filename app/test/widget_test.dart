@@ -1,7 +1,8 @@
 import 'dart:ui' show SemanticsRole, Tristate;
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icare_home/features/parent_home/community_post_page.dart';
 import 'package:icare_home/features/parent_home/design.dart';
 import 'package:icare_home/main.dart';
 
@@ -17,7 +18,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 724);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareStudy());
+    await tester.pumpWidget(const IcareApp());
     await tester.pumpAndSettle();
 
     void expectSelected(String active) {
@@ -67,27 +68,21 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await tester.pumpWidget(
-      const IcareStudy(initialDesign: HomeDesign.records),
-    );
+    await tester.pumpWidget(const IcareApp());
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -1100));
     await tester.pumpAndSettle();
     final bar = tester.getRect(tabWithLabel('홈'));
     expect(bar.bottom, lessThanOrEqualTo(546));
-    expect(tester.getBottomLeft(find.text('사용관리')).dy, lessThan(bar.top));
-    await tester.tap(find.text('사용관리'));
-    await tester.pumpAndSettle();
-    expect(find.text('오늘 사용 2시간'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text(baseline)).dy, lessThan(bar.top));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('다른 탭에서 돌아와도 홈에서 보던 스크롤 위치가 유지된다', (tester) async {
     tester.view.physicalSize = const Size(360, 530);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      const IcareStudy(initialDesign: HomeDesign.records),
-    );
+    await tester.pumpWidget(const IcareApp());
     await tester.pumpAndSettle();
 
     double offset() => tester
@@ -106,48 +101,76 @@ void main() {
     expect(offset(), closeTo(homeOffset, 0.01));
   });
 
-  for (final design in HomeDesign.values) {
-    testWidgets('${design.code} 홈에서 같은 질문, 근거와 사용관리를 확인한다', (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(IcareStudy(initialDesign: design));
+  testWidgets('관심사 먼저 홈에서 추천 근거를 열고 분석에서 이용 기록을 본다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const IcareApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('디자인 변경'), findsNothing);
+    expect(find.text('아이케어'), findsNothing);
+    expect(find.text('사용관리'), findsNothing);
+    expect(find.text('오늘 2시간'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('요즘 관심사')).dy,
+      lessThan(tester.getTopLeft(find.text('오늘 건넬 질문')).dy),
+    );
+    final theme = Theme.of(tester.element(find.text('하린의 오늘')));
+    expect(theme.textTheme.bodyMedium!.fontFamily, 'Pretendard');
+
+    await tester.tap(find.text('추천 근거 보기'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
+    await tester.pumpAndSettle();
+    expect(find.text('이틀간의 이용 기록'), findsOneWidget);
+    expect(find.text('오늘 2시간'), findsNothing);
+    expect(find.text('사용관리'), findsNothing);
+  });
+
+  testWidgets('큰 글씨로 커뮤니티 글 전체 화면에 들어가고 같은 목록으로 돌아온다', (tester) async {
+    tester.view.physicalSize = const Size(360, 650);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(const IcareApp());
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(tester.getCenter(tabWithLabel('커뮤니티')));
+    await tester.pumpAndSettle();
+    for (final systemBack in [true, false]) {
+      await tester.tap(find.text(CommunityPostPage.exampleTitle));
       await tester.pumpAndSettle();
-      expect(find.text('아이케어'), findsNothing);
       expect(
-        find.text(Topic.game.question.replaceFirst(' ', '\n')),
-        findsOneWidget,
+        ModalRoute.of(
+          tester.element(find.text(CommunityPostPage.exampleTitle)),
+        ),
+        isA<PageRoute<void>>(),
       );
-      await tester.tap(find.text('추천 근거 보기'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
-      await tester.tap(find.byTooltip('닫기'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('사용관리'),
-        170,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('사용관리'));
-      await tester.pumpAndSettle();
-      expect(find.text('오늘 사용 2시간'), findsOneWidget);
-    });
-    testWidgets('${design.code} 360dp에서 글자를 두 배로 키워도 스크롤할 수 있다', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(360, 780);
-      tester.view.devicePixelRatio = 1;
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpWidget(IcareStudy(initialDesign: design));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('사용관리'),
-        170,
-        scrollable: find.byType(Scrollable).first,
-      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tabWithLabel('커뮤니티'), findsNothing);
+      expect(find.textContaining('종이에 그린 블록을 오려'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
-  }
+
+      if (systemBack) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byType(BackButton));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('관심사와 관련된 글'), findsOneWidget);
+      expect(
+        tester
+            .getSemantics(tabWithLabel('커뮤니티'))
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue,
+      );
+    }
+  });
 }
