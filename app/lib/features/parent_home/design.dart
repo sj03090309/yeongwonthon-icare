@@ -12,6 +12,8 @@ abstract final class Palette {
   static const mint = Color(0xFFDCEFE2);
   static const blue = Color(0xFFE3EEF7);
   static const line = Color(0xFFD4DFD7);
+  static const conversationPaper = Color(0xFFFCF1D9);
+  static const conversationInk = Color(0xFF3E3624);
 }
 
 enum Topic {
