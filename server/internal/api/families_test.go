@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -71,12 +72,25 @@ func TestFamilyJoinConsentAndAccess(t *testing.T) {
 		Code string `json:"code"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &invite)
-	join := map[string]any{"code": invite.Code, "consentVersion": "v1", "scopes": []string{"usage"}}
+	join := map[string]any{"code": invite.Code, "consentVersion": "v1", "scopes": []string{"usage"}, "displayName": "하린"}
+	invalid := map[string]any{"code": invite.Code, "consentVersion": "v1", "scopes": []string{"usage"}, "displayName": strings.Repeat("가", 31)}
+	if w = postJSON(t, s, "/v1/families/join", child, invalid); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid display name: %d %s", w.Code, w.Body)
+	}
 	if w = postJSON(t, s, "/v1/families/join", child, join); w.Code != 200 {
 		t.Fatalf("join: %d %s", w.Code, w.Body)
 	}
 	if w = postJSON(t, s, "/v1/families/join", second, join); w.Code != 409 {
 		t.Fatalf("reuse: %d %s", w.Code, w.Body)
+	}
+	w = callJSON(t, s, http.MethodGet, "/v1/me", parent, nil)
+	var parentMe struct {
+		Children []struct {
+			DisplayName string `json:"displayName"`
+		} `json:"children"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &parentMe); err != nil || len(parentMe.Children) != 1 || parentMe.Children[0].DisplayName != "하린" {
+		t.Fatalf("child display name: %s (%v)", w.Body, err)
 	}
 	w = callJSON(t, s, http.MethodGet, "/v1/me", child, nil)
 	var me struct {

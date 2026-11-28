@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func (s *Server) role(w http.ResponseWriter, r *http.Request, role string) (user, bool) {
@@ -106,14 +109,20 @@ func (s *Server) joinFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Code    string   `json:"code"`
-		Version string   `json:"consentVersion"`
-		Scopes  []string `json:"scopes"`
+		Code        string   `json:"code"`
+		Version     string   `json:"consentVersion"`
+		Scopes      []string `json:"scopes"`
+		DisplayName string   `json:"displayName"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
 	if body.Code == "" || len(body.Code) > 200 || body.Version == "" || len(body.Version) > 100 || !validScopes(body.Scopes) {
+		writeError(w, 422, "INVALID_REQUEST")
+		return
+	}
+	body.DisplayName = strings.TrimSpace(body.DisplayName)
+	if utf8.RuneCountInString(body.DisplayName) > 30 || strings.IndexFunc(body.DisplayName, unicode.IsControl) >= 0 {
 		writeError(w, 422, "INVALID_REQUEST")
 		return
 	}
@@ -178,6 +187,12 @@ func (s *Server) joinFamily(w http.ResponseWriter, r *http.Request) {
 	if _, err = tx.ExecContext(r.Context(), "INSERT INTO family_members VALUES(?,?,?)", family, u.ID, "child"); err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
+	}
+	if body.DisplayName != "" {
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO child_profiles(child_id,display_name) VALUES(?,?)", u.ID, body.DisplayName); err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
 	}
 	scopes, _ := json.Marshal(body.Scopes)
 	if body.Scopes == nil {

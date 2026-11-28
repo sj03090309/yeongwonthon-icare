@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT N
 CREATE TABLE IF NOT EXISTS demo_attempts (client TEXT NOT NULL, attempted_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS families (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, region_code TEXT);
 CREATE TABLE IF NOT EXISTS family_members (family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL UNIQUE REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(family_id,user_id));
+CREATE TABLE IF NOT EXISTS child_profiles (child_id TEXT PRIMARY KEY REFERENCES users(id), display_name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), issuer_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL, used_at TEXT);
 CREATE TABLE IF NOT EXISTS consents (child_id TEXT PRIMARY KEY REFERENCES users(id), family_id TEXT NOT NULL REFERENCES families(id), version TEXT NOT NULL, scopes TEXT NOT NULL, enabled INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS invite_attempts (client TEXT NOT NULL, attempted_at TEXT NOT NULL);
