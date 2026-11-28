@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
     <application
+        android:allowBackup="false"
         android:label="아이케어"
         android:enableOnBackInvokedCallback="true"
         android:name="${applicationName}"
