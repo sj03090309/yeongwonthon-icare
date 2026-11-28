@@ -1,21 +1,25 @@
-
 import 'package:material_ui/material_ui.dart';
 
-const paper = Color(0xfff6f7f2),
+const paper = Color(0xfff5f5f7),
     white = Color(0xffffffff),
-    ink = Color(0xff213529),
-    muted = Color(0xff58675b),
-    line = Color(0xffdbe2d7);
-const pine = Color(0xff214a37),
-    green = Color(0xff397657),
-    mint = Color(0xffe7eee4),
-    butter = Color(0xfffbebd4),
-    gold = Color(0xff824d22);
-const clay = Color(0xff994833),
-    blush = Color(0xfff9e6de),
-    blue = Color(0xff42687b),
-    sky = Color(0xffe6eff3);
-const leaf = Color(0xffe6efb7), amber = Color(0xffb17835);
+    ink = Color(0xff1d1d1f),
+    muted = Color(0xff63636a),
+    line = Color(0xffdcdce1),
+    track = Color(0xffededf0);
+const accent = Color(0xff0066cc),
+    accentTint = Color(0xffedf4ff),
+    chartSecondary = Color(0xff80769b),
+    healthy = Color(0xff267545),
+    healthyTint = Color(0xffeaf4ed),
+    warning = Color(0xff83500c),
+    warningTint = Color(0xfffcf2df),
+    critical = Color(0xffa53630),
+    criticalTint = Color(0xfffbedeb);
+
+Duration motionDuration(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : Duration(milliseconds: milliseconds);
 
 TextStyle font(
   double size, {
@@ -23,13 +27,17 @@ TextStyle font(
   Color c = ink,
   double h = 1.4,
 }) => TextStyle(
-  fontFamily: 'NotoSansKR',
+  fontFamily: 'Pretendard',
   fontFeatures: const [FontFeature.tabularFigures()],
   fontSize: size,
   height: h,
   fontWeight: w,
   color: c,
-  letterSpacing: size >= 22 ? -.9 : -.22,
+  letterSpacing: size >= 30
+      ? -1.3
+      : size >= 18
+      ? -.6
+      : -.13,
 );
 String numText(num n) => n
     .toStringAsFixed(0)
@@ -105,8 +113,8 @@ class Panel extends StatelessWidget {
     padding: padding,
     decoration: BoxDecoration(
       color: color,
-      border: Border.all(color: line),
-      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xffe4e4e8)),
+      borderRadius: BorderRadius.circular(18),
     ),
     child: child,
   );
@@ -119,8 +127,8 @@ class Tag extends StatelessWidget {
   const Tag(
     this.label, {
     super.key,
-    this.fg = green,
-    this.bg = mint,
+    this.fg = muted,
+    this.bg = paper,
     this.dot = false,
   });
   @override
@@ -151,10 +159,10 @@ class Tag extends StatelessWidget {
 }
 
 Widget stateTag(String s) => switch (s) {
-  'pending' => Tag('미처리', fg: gold, bg: butter, dot: true),
+  'pending' => Tag('미처리', fg: warning, bg: warningTint, dot: true),
   'suspended' ||
-  'hidden' => Tag(stateNames[s]!, fg: clay, bg: blush, dot: true),
-  _ => Tag(stateNames[s] ?? s, dot: true),
+  'hidden' => Tag(stateNames[s]!, fg: critical, bg: criticalTint, dot: true),
+  _ => Tag(stateNames[s] ?? s, fg: healthy, bg: healthyTint, dot: true),
 };
 
 class Glyph extends StatelessWidget {
@@ -164,8 +172,8 @@ class Glyph extends StatelessWidget {
   const Glyph(
     this.icon, {
     super.key,
-    this.fg = green,
-    this.bg = mint,
+    this.fg = muted,
+    this.bg = paper,
     this.size = 38,
   });
   @override
@@ -200,13 +208,19 @@ class Act extends StatelessWidget {
     return OutlinedButton(
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
-        backgroundColor: filled ? (color ?? pine) : white,
+        backgroundColor: filled ? (color ?? accent) : white,
         foregroundColor: fg,
-        disabledBackgroundColor: line,
-        side: BorderSide(color: filled ? (color ?? pine) : line),
+        disabledBackgroundColor: track,
+        side: BorderSide(
+          color: onTap == null
+              ? track
+              : filled
+              ? (color ?? accent)
+              : line,
+        ),
         minimumSize: const Size(0, 44),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -273,6 +287,96 @@ class Pick extends StatelessWidget {
   );
 }
 
+class SlidingSegments extends StatelessWidget {
+  const SlidingSegments(this.labels, this.index, this.onChanged, {super.key});
+
+  final List<String> labels;
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    assert(labels.length >= 2 && index >= 0 && index < labels.length);
+    final alignment = Alignment(-1 + 2 * index / (labels.length - 1), 0);
+    final duration = motionDuration(context, 240);
+    final compact = MediaQuery.sizeOf(context).width < 850;
+    final capsule = FractionallySizedBox(
+      widthFactor: 1 / labels.length,
+      heightFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: white,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x20000000),
+              blurRadius: 3,
+              offset: Offset(0, 1),
+            ),
+          ],
+        ),
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: track,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: duration == Duration.zero
+                  ? Align(alignment: alignment, child: capsule)
+                  : AnimatedAlign(
+                      alignment: alignment,
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      child: capsule,
+                    ),
+            ),
+            Row(
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      selected: i == index,
+                      inMutuallyExclusiveGroup: true,
+                      child: TextButton(
+                        onPressed: () => onChanged(i),
+                        style: TextButton.styleFrom(
+                          foregroundColor: ink,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 5,
+                          ),
+                          minimumSize: Size(0, compact ? 44 : 32),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          splashFactory: NoSplash.splashFactory,
+                        ),
+                        child: Text(
+                          labels[i],
+                          textAlign: TextAlign.center,
+                          style: font(
+                            13,
+                            c: i == index ? ink : muted,
+                            w: i == index ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BlockTitle extends StatelessWidget {
   final String title;
   final Widget? action;
@@ -281,7 +385,7 @@ class BlockTitle extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Text(title, style: font(18, w: FontWeight.w800)),
+        child: Text(title, style: font(20, w: FontWeight.w700)),
       ),
       ?action,
     ],
@@ -298,7 +402,14 @@ class PageTitle extends StatelessWidget {
       final headings = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: font(35, w: FontWeight.w800, h: 1.22)),
+          Text(
+            title,
+            style: font(
+              box.maxWidth < 650 ? 34 : 42,
+              w: FontWeight.w700,
+              h: 1.2,
+            ),
+          ),
           const SizedBox(height: 7),
           Text(sub, style: font(13, c: muted)),
         ],
@@ -326,7 +437,7 @@ class TextAction extends StatelessWidget {
     this.label,
     this.onTap, {
     super.key,
-    this.icon = Icons.arrow_forward_rounded,
+    this.icon = Icons.chevron_right_rounded,
   });
   final String label;
   final VoidCallback onTap;
@@ -335,7 +446,7 @@ class TextAction extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
     onPressed: onTap,
     style: TextButton.styleFrom(
-      foregroundColor: pine,
+      foregroundColor: accent,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       minimumSize: const Size(0, 40),
     ),
@@ -344,7 +455,7 @@ class TextAction extends StatelessWidget {
       children: [
         Text(
           label,
-          style: font(12.5, w: FontWeight.w700, c: pine),
+          style: font(12.5, w: FontWeight.w700, c: accent),
         ),
         const SizedBox(width: 5),
         Icon(icon, size: 16),
@@ -382,7 +493,7 @@ Widget waiting() => const Padding(
   child: Center(
     child: SizedBox.square(
       dimension: 25,
-      child: CircularProgressIndicator(strokeWidth: 2.5, color: green),
+      child: CircularProgressIndicator(strokeWidth: 2.5, color: healthy),
     ),
   ),
 );
