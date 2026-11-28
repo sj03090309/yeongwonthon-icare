@@ -28,8 +28,8 @@ void main() {
               'id': 'parent',
               'children': [
                 if (linked) ...[
-                  {'id': 'a'},
-                  {'id': 'b'},
+                  {'id': 'a', 'displayName': ''},
+                  {'id': 'b', 'displayName': '하늘'},
                 ],
               ],
             };
@@ -101,10 +101,13 @@ void main() {
     await tester.tap(find.byTooltip('새로고침'));
     await tester.pumpAndSettle();
     expect(find.text('아직 도착한 리포트가 없어요.'), findsOneWidget);
+    expect(find.text('자녀 · a'), findsOneWidget);
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('자녀 · b').last);
+    expect(find.text('자녀 · a'), findsWidgets);
+    await tester.tap(find.text('하늘').last);
     await tester.pumpAndSettle();
+    expect(find.text('하늘'), findsOneWidget);
     expect(find.text('서버 관심사'), findsOneWidget);
     expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
     await tester.tap(find.text('서버 관심사'));

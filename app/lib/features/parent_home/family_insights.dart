@@ -11,6 +11,7 @@ String _date(DateTime d) =>
 
 typedef _Reading = ({
   List<String> children,
+  Map<String, String> childNames,
   String? child,
   _Json? data,
   String? error,
@@ -92,10 +93,14 @@ class _FamilyInsightsState extends State<FamilyInsights>
     if (api.supportId != account || me['id'] != account) {
       throw const FormatException('계정이 변경됐어요. 다시 로그인해 주세요.');
     }
-    final children = (me['children'] as List)
-        .cast<_Json>()
-        .map((c) => c['id'] as String)
-        .toList();
+    final entries = (me['children'] as List).cast<_Json>();
+    final children = entries.map((c) => c['id'] as String).toList();
+    final childNames = <String, String>{
+      for (final entry in entries)
+        if (entry['displayName'] is String &&
+            (entry['displayName'] as String).trim().isNotEmpty)
+          entry['id'] as String: (entry['displayName'] as String).trim(),
+    };
     final child = children.contains(preferred)
         ? preferred
         : children.firstOrNull;
@@ -116,6 +121,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
     }
     return (
       children: children,
+      childNames: childNames,
       child: child,
       data: data,
       error: error,
@@ -208,7 +214,9 @@ class _FamilyInsightsState extends State<FamilyInsights>
                         for (final id in result.children)
                           DropdownMenuItem(
                             value: id,
-                            child: Text(childLabel(id)),
+                            child: Text(
+                              result.childNames[id] ?? childLabel(id),
+                            ),
                           ),
                       ],
                       onChanged: (id) {
@@ -217,7 +225,8 @@ class _FamilyInsightsState extends State<FamilyInsights>
                     )
                   else
                     Text(
-                      childLabel(result.child!),
+                      result.childNames[result.child!] ??
+                          childLabel(result.child!),
                       style: lettering(14, color: Palette.muted),
                     ),
                   const SizedBox(height: 15),
