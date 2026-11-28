@@ -9,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('가족 선택과 동의 변경을 반영하고 live 기록만 읽는다', (tester) async {
+    tester.view.physicalSize = const Size(430, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     var linked = false, consent = true;
     final reads = <Uri>[];
     final api = CommunityConnection(
@@ -52,9 +55,19 @@ void main() {
                 'source': 'live',
                 'usage': [
                   {
-                    'localDate': '2026-11-29',
+                    'localDate': r.url.queryParameters['to'],
                     'appKey': '읽기',
                     'durationMs': 84000,
+                  },
+                  {
+                    'localDate': r.url.queryParameters['to'],
+                    'appKey': '관측되지 않은 시간',
+                    'durationMs': null,
+                  },
+                  {
+                    'localDate': r.url.queryParameters['from'],
+                    'category': '학습',
+                    'durationMs': 0,
                   },
                 ],
               };
@@ -116,8 +129,36 @@ void main() {
     expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
     await tester.pumpWidget(screen(true));
     await tester.pumpAndSettle();
-    expect(find.text('1분 24초'), findsOneWidget);
+    expect(find.text('기록 2일 · 1분 24초'), findsOneWidget);
+    expect(find.text('읽기'), findsNothing);
     final usage = reads.last;
+    await tester.tap(find.text('최근 7일 이용 기록'));
+    await tester.pumpAndSettle();
+    expect(find.text('날짜별 이용 기록'), findsOneWidget);
+    expect(find.text('읽기'), findsOneWidget);
+    expect(find.text('1분 24초'), findsOneWidget);
+    expect(find.text('시간 미확인'), findsOneWidget);
+    final start = DateTime.parse(usage.queryParameters['from']!);
+    final startDay = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          (widget.properties.label?.startsWith(
+                '${start.year}년 ${start.month}월 ${start.day}일,',
+              ) ??
+              false),
+    );
+    final end = DateTime.parse(usage.queryParameters['to']!);
+    if (start.month != end.month) {
+      await tester.tap(find.byTooltip('이전 달'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(startDay);
+    await tester.pumpAndSettle();
+    expect(find.text('기록된 이용시간 0분'), findsOneWidget);
+    expect(find.text('학습'), findsOneWidget);
+    expect(find.text('읽기'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(usage.path, '/v1/children/b/usage');
     expect(
       DateTime.parse(usage.queryParameters['to']!)

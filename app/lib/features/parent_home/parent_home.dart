@@ -12,6 +12,8 @@ import 'community_post_page.dart';
 import 'home_designs.dart';
 import 'family_insights.dart';
 import 'parent_tab_bar.dart';
+import 'usage_calendar.dart';
+import 'usage_day.dart';
 
 class ParentHome extends StatefulWidget {
   const ParentHome({super.key, this.designPreview = false});
@@ -214,7 +216,17 @@ class _ParentHomeState extends State<ParentHome>
         ),
         const SizedBox(height: 18),
         if (index == 1) ...[
-          RecordsPanel(onOpen: () => showTopic(Topic.game)),
+          RecordsPanel(
+            onOpen: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => UsageCalendarPage(
+                  days: demoUsageDays,
+                  through: demoUsageThrough,
+                  sourceLabel: '예시 데이터',
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           TopicLinks(onTopic: showTopic),
         ],

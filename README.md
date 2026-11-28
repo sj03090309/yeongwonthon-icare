@@ -2,7 +2,7 @@
 
 부모 앱은 로컬 API에서 연결된 자녀의 최신 관심사 리포트와 최근 7일 이용 기록을 읽습니다. 관심사를 눌러 근거를 펼치고 아래 카드에서 대화 질문을 읽습니다. 커뮤니티에서는 게시글을 전체 화면으로 읽을 수 있습니다.
 
-[부모 앱 실행 방법](app/README.md) · [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/713596d0ababa4397bc9f53c5e8daa5bb41f11af/docs/02_Product_Requirements.md#부모-android-화면-결정-기록) · [초기 세 시안 비교](demo/parent-home/comparison.png)
+[부모 앱 실행 방법](app/README.md) · [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/a81f03d441bb48e67b587623982c30babe3f4770/docs/02_Product_Requirements.md#부모-android-화면-결정-기록) · [초기 세 시안 비교](demo/parent-home/comparison.png)
 
 ## 관리자 웹
 
