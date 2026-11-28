@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * This store does not cancel in-flight uploads or synchronize server consent.
  */
 final class ActivityQueue {
+    enum EnqueueResult { QUEUED, DUPLICATE, DISABLED }
     private static final Map<Path, Object> LOCKS = new ConcurrentHashMap<>();
     private static final int MAX_ENTRIES = 100;
     private static final int MAX_VALUE_BYTES = 2 * 1024 * 1024;
@@ -46,6 +47,7 @@ final class ActivityQueue {
 
     Path scope() { return file; }
     boolean enabled() throws IOException { synchronized (lock) { return read().enabled; } }
+    String epoch() throws IOException { synchronized (lock) { return read().epoch; } }
     String enable() throws IOException {
         synchronized (lock) {
             State state = read();
@@ -96,21 +98,24 @@ final class ActivityQueue {
         }
     }
     boolean enqueue(String epoch, String batchId, String payload) throws IOException {
+        return enqueueResult(epoch, batchId, payload) == EnqueueResult.QUEUED;
+    }
+    EnqueueResult enqueueResult(String epoch, String batchId, String payload) throws IOException {
         if (epoch == null || batchId == null || batchId.isEmpty() || payload == null || payload.isEmpty())
             throw new IllegalArgumentException("invalid batch");
         synchronized (lock) {
             State state = read();
-            if (!state.enabled || !state.epoch.equals(epoch)) return false;
+            if (!state.enabled || !state.epoch.equals(epoch)) return EnqueueResult.DISABLED;
             for (Entry entry : state.entries) {
                 if (entry.batchId.equals(batchId)) {
                     if (!entry.payload.equals(payload)) throw new IllegalArgumentException("batch ID conflict");
-                    return false;
+                    return EnqueueResult.DUPLICATE;
                 }
             }
             if (state.entries.size() >= MAX_ENTRIES) throw new IOException("activity queue full");
             state.entries.add(new Entry(batchId, payload, UUID.randomUUID().toString()));
             write(state);
-            return true;
+            return EnqueueResult.QUEUED;
         }
     }
     List<Entry> entries() throws IOException {
@@ -139,23 +144,11 @@ final class ActivityQueue {
     private State read() throws IOException {
         if (!Files.exists(file)) return new State();
         if (Files.size(file) > MAX_FILE_BYTES) throw new IOException("activity queue too large");
-        try {
-            return read(true);
-        } catch (IOException currentError) {
-            try {
-                return read(false);
-            } catch (IOException legacyError) {
-                currentError.addSuppressed(legacyError);
-                throw currentError;
-            }
-        }
-    }
-    private State read(boolean hasWithdrawal) throws IOException {
         State state = new State();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             state.enabled = in.readBoolean();
             state.epoch = readString(in);
-            if (hasWithdrawal) state.withdrawal = readString(in);
+            state.withdrawal = readString(in);
             int count = in.readInt();
             if (count < 0 || count > MAX_ENTRIES || (state.enabled && (state.epoch.isEmpty() || !state.withdrawal.isEmpty())) || (!state.enabled && count != 0))
                 throw new IOException("invalid activity queue");

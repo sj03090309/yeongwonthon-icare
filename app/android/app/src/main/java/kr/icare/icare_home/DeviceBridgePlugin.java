@@ -63,14 +63,6 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
             case "openSystemUsageSettings":
                 openSettings(Settings.ACTION_SETTINGS, "SYSTEM_USAGE_SETTINGS_UNAVAILABLE", result);
                 break;
-            case "getCollectionStatus": {
-                Map<String, Object> response = new LinkedHashMap<>();
-                response.put("enabled", false);
-                response.put("pendingBatches", 0);
-                response.put("lastError", "UNSUPPORTED");
-                result.success(response);
-                break;
-            }
             case "queryDailyUsage":
                 queryDailyUsage(call, result);
                 break;
@@ -146,7 +138,12 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 } else if (queue.withdrawalPending()) {
                     finishError(result, "WITHDRAWAL_PENDING");
                 } else {
-                    finishSuccess(result, Collections.singletonMap("epoch", uploader.enable()));
+                    String epoch = queue.epoch();
+                    if (!queue.enabled() || epoch.isEmpty()) {
+                        finishError(result, "UPLOAD_CANCELLED");
+                    } else {
+                        finishSuccess(result, Collections.singletonMap("epoch", epoch));
+                    }
                 }
             } catch (ActivityHttpCall.HttpFailure error) {
                 String code = error.status == 401 ? "UPLOAD_AUTH_REQUIRED"
