@@ -27,23 +27,9 @@ class HomeBody extends StatelessWidget {
         InterestShelf(onTopic: onTopic),
         const SizedBox(height: 14),
         QuestionPanel(onOpen: () => onTopic(Topic.game)),
-        const SizedBox(height: 14),
-        const SituationLine(),
       ],
     );
   }
-}
-
-class SituationLine extends StatelessWidget {
-  const SituationLine({super.key});
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      const StatusFace(size: 34),
-      const SizedBox(width: 10),
-      Expanded(child: Text(baseline, style: lettering(15))),
-    ],
-  );
 }
 
 class QuestionPanel extends StatelessWidget {
@@ -298,19 +284,6 @@ class RecordsPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const StatusFace(size: 25),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      baseline,
-                      style: lettering(13, color: Palette.ink),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),

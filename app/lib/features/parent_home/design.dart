@@ -53,7 +53,7 @@ enum Topic {
 }
 
 const refreshedAt = '18:40 기준';
-const baseline = '평소와 비교할 기록을 모으고 있어요.';
+
 TextStyle lettering(
   double size, {
   FontWeight weight = FontWeight.w500,
@@ -67,49 +67,6 @@ TextStyle lettering(
     height: height,
     letterSpacing: size >= 20 ? -0.75 : -0.24,
   );
-}
-
-class StatusFace extends StatelessWidget {
-  const StatusFace({super.key, this.size = 38});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    return ExcludeSemantics(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: reduced ? 1 : 0.76, end: 1),
-        duration: reduced ? Duration.zero : const Duration(milliseconds: 400),
-        curve: Curves.easeOutCubic,
-        builder: (_, value, child) =>
-            Transform.scale(scale: value, child: child),
-        child: CustomPaint(
-          size: Size.square(size),
-          painter: const _FacePainter(),
-        ),
-      ),
-    );
-  }
-}
-
-class _FacePainter extends CustomPainter {
-  const _FacePainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 40);
-    final fill = Paint()..color = Palette.mint;
-    canvas.drawCircle(const Offset(20, 20), 19, fill);
-    final pen = Paint()
-      ..color = Palette.forest
-      ..strokeWidth = 2.1
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(14, 16), const Offset(14, 18), pen);
-    canvas.drawLine(const Offset(25, 16), const Offset(25, 18), pen);
-    canvas.drawLine(const Offset(17, 24), const Offset(22, 24), pen);
-  }
-
-  @override
-  bool shouldRepaint(_FacePainter oldDelegate) => false;
 }
 
 class TopicBlocks extends StatelessWidget {

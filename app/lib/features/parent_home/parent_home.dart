@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
@@ -12,8 +13,17 @@ class ParentHome extends StatefulWidget {
   State<ParentHome> createState() => _ParentHomeState();
 }
 
-class _ParentHomeState extends State<ParentHome> {
+class _ParentHomeState extends State<ParentHome>
+    with SingleTickerProviderStateMixin {
   int tab = 0;
+  late final tabTransition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1,
+  );
+  late final tabOpacity = tabTransition
+      .drive(CurveTween(curve: Curves.easeOutCubic))
+      .drive(Tween(begin: .82, end: 1.0));
   static const apiBase = String.fromEnvironment('ICARE_API_BASE_URL');
   late final CommunityConnection? community;
 
@@ -28,9 +38,25 @@ class _ParentHomeState extends State<ParentHome> {
   void accountChanged() => setState(() {});
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) tabTransition.value = 1;
+  }
+
+  void selectTab(int value) {
+    if (value == tab) return;
+    setState(() => tab = value);
+    HapticFeedback.selectionClick();
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      tabTransition.forward(from: 0);
+    }
+  }
+
+  @override
   void dispose() {
     community?.removeListener(accountChanged);
     community?.dispose();
+    tabTransition.dispose();
     super.dispose();
   }
 
@@ -41,9 +67,15 @@ class _ParentHomeState extends State<ParentHome> {
       useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Palette.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
       sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
           ? AnimationStyle.noAnimation
-          : null,
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 280),
+              reverseDuration: Duration(milliseconds: 210),
+            ),
       builder: (context) => SafeArea(
         top: false,
         child: ConstrainedBox(
@@ -113,7 +145,7 @@ class _ParentHomeState extends State<ParentHome> {
           connection: connection,
           supportId: connection.supportId,
           visible: tab == 2,
-          openAccount: () => setState(() => tab = 3),
+          openAccount: () => selectTab(3),
         );
       }
       if (index == 3) return ParentAccount(connection: connection);
@@ -178,13 +210,16 @@ class _ParentHomeState extends State<ParentHome> {
             ),
           ),
           Expanded(
-            child: IndexedStack(
-              index: tab,
-              children: [
-                HomeBody(onTopic: showTopic),
-                for (var i = 1; i < ParentTabBar.tabs.length; i++)
-                  Builder(builder: (context) => secondaryTab(context, i)),
-              ],
+            child: FadeTransition(
+              opacity: tabOpacity,
+              child: IndexedStack(
+                index: tab,
+                children: [
+                  HomeBody(onTopic: showTopic),
+                  for (var i = 1; i < ParentTabBar.tabs.length; i++)
+                    Builder(builder: (context) => secondaryTab(context, i)),
+                ],
+              ),
             ),
           ),
         ],
@@ -192,7 +227,7 @@ class _ParentHomeState extends State<ParentHome> {
     ),
     bottomNavigationBar: ParentTabBar(
       selectedIndex: tab,
-      onSelected: (value) => setState(() => tab = value),
+      onSelected: selectTab,
     ),
   );
 }

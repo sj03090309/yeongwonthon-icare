@@ -3,7 +3,6 @@ import 'dart:ui' show SemanticsRole, Tristate;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icare_home/features/parent_home/community_post_page.dart';
-import 'package:icare_home/features/parent_home/design.dart';
 import 'package:icare_home/main.dart';
 
 Finder tabWithLabel(String label) => find.byWidgetPredicate(
@@ -40,7 +39,16 @@ void main() {
 
     expectSelected('홈');
     await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
+    await tester.pump();
+    final fade = find
+        .ancestor(
+          of: find.text('이틀간의 이용 기록'),
+          matching: find.byType(FadeTransition),
+        )
+        .first;
+    expect(tester.widget<FadeTransition>(fade).opacity.value, lessThan(1));
     await tester.pumpAndSettle();
+    expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
     expectSelected('분석');
     final start = tester.getCenter(tabWithLabel('분석'));
     final end = tester.getCenter(tabWithLabel('내 정보'));
@@ -74,12 +82,21 @@ void main() {
     await tester.pumpAndSettle();
     final bar = tester.getRect(tabWithLabel('홈'));
     expect(bar.bottom, lessThanOrEqualTo(546));
-    expect(tester.getBottomLeft(find.text(baseline)).dy, lessThan(bar.top));
+    expect(tester.getBottomLeft(find.text('추천 근거 보기')).dy, lessThan(bar.top));
+    await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
+    await tester.pump();
+    final fade = find
+        .ancestor(
+          of: find.text('이틀간의 이용 기록'),
+          matching: find.byType(FadeTransition),
+        )
+        .first;
+    expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('다른 탭에서 돌아와도 홈에서 보던 스크롤 위치가 유지된다', (tester) async {
-    tester.view.physicalSize = const Size(360, 530);
+    tester.view.physicalSize = const Size(360, 430);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const IcareApp());
@@ -112,6 +129,7 @@ void main() {
     expect(find.text('아이케어'), findsNothing);
     expect(find.text('사용관리'), findsNothing);
     expect(find.text('오늘 2시간'), findsNothing);
+    expect(find.textContaining('평소와 비교할 기록'), findsNothing);
     expect(
       tester.getTopLeft(find.text('요즘 관심사')).dy,
       lessThan(tester.getTopLeft(find.text('오늘 건넬 질문')).dy),
@@ -128,6 +146,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('이틀간의 이용 기록'), findsOneWidget);
     expect(find.text('오늘 2시간'), findsNothing);
+    expect(find.textContaining('평소와 비교할 기록'), findsNothing);
     expect(find.text('사용관리'), findsNothing);
   });
 
