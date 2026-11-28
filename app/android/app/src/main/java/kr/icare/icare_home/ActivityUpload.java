@@ -71,6 +71,14 @@ final class ActivityUpload {
         }
     }
 
+    boolean disableIfEpoch(String epoch) throws IOException {
+        synchronized (gate) {
+            if (epoch == null || epoch.isEmpty() || !epoch.equals(queue.epoch())) return false;
+            disable();
+            return true;
+        }
+    }
+
     String withdraw() throws IOException {
         synchronized (gate) {
             gate.blocked = true;

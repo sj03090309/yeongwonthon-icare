@@ -48,10 +48,36 @@ class DeviceBridge {
     'openSystemUsageSettings',
     {'opened': false, 'reason': 'UNSUPPORTED'},
   );
-  Future<Map<String, dynamic>> getCollectionStatus() => _invoke(
-    'getCollectionStatus',
-    {'enabled': false, 'pendingBatches': 0, 'lastError': 'UNSUPPORTED'},
-  );
+  Future<Map<String, dynamic>> getCollectionStatus({
+    String? base,
+    String? childId,
+    String? scope,
+  }) async {
+    final unavailable = {
+      'enabled': false,
+      'pendingBatches': 0,
+      'lastError': 'UNSUPPORTED',
+    };
+    if (!_android) return unavailable;
+    if (base == null || childId == null || scope == null || base.isEmpty || childId.isEmpty || scope.isEmpty) {
+      return {
+        'enabled': false,
+        'pendingBatches': 0,
+        'lastError': 'ACCOUNT_REQUIRED',
+      };
+    }
+    try {
+      return await const MethodChannel('icare/collection')
+              .invokeMapMethod<String, dynamic>('status', {
+                'base': base,
+                'childId': childId,
+                'scope': scope,
+              }) ??
+          unavailable;
+    } on MissingPluginException {
+      return unavailable;
+    }
+  }
 
   Future<Map<String, dynamic>> getCollectionPeriods({int? maxUtcMs}) => _invoke(
     'getCollectionPeriods',

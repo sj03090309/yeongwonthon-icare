@@ -172,7 +172,6 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
           !(me['scopes'] as List? ?? []).contains('usage')) {
         joined = me['family'] != null;
         consent = false;
-        await bridge.cancelActivityUpload(account);
         return;
       }
       final epoch = await bridge.prepareActivityUpload(account);
