@@ -230,6 +230,20 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       style: lettering(14, color: Palette.muted),
                     ),
                   const SizedBox(height: 15),
+                  if (analysis)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => _GoalDialog(
+                            connection: widget.connection,
+                            childId: result.child!,
+                          ),
+                        ),
+                        child: const Text('사용 목표'),
+                      ),
+                    ),
                   if (result.error != null)
                     Text(result.error!, style: lettering(15))
                   else if (analysis)
@@ -243,6 +257,111 @@ class _FamilyInsightsState extends State<FamilyInsights>
       ],
     );
   }
+}
+
+class _GoalDialog extends StatefulWidget {
+  const _GoalDialog({required this.connection, required this.childId});
+  final CommunityConnection connection;
+  final String childId;
+
+  @override
+  State<_GoalDialog> createState() => _GoalDialogState();
+}
+
+class _GoalDialogState extends State<_GoalDialog> {
+  final minutes = TextEditingController();
+  bool busy = true;
+  bool loaded = false;
+  String? message;
+
+  String get path =>
+      'children/${Uri.encodeComponent(widget.childId)}/usage-goals';
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      final result = await widget.connection.get(path);
+      final goals = (result['goals'] as List).cast<_Json>();
+      final total = goals.where((goal) => goal['appKey'] == null);
+      if (!mounted) return;
+      if (total.isNotEmpty) {
+        minutes.text = '${(total.first['dailyLimitMs'] as num) ~/ 60000}';
+      }
+      loaded = true;
+    } catch (error) {
+      if (mounted) message = error.toString();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> save() async {
+    final value = int.tryParse(minutes.text);
+    if (value == null || value < 0 || value > 1440) {
+      setState(() => message = '0분부터 1440분까지 입력해 주세요.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      await widget.connection.put(path, {'dailyLimitMs': value * 60000});
+      if (mounted) message = '목표를 저장했어요. 기기에서 자동으로 제한하지 않아요.';
+    } catch (error) {
+      if (mounted) message = error.toString();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    minutes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('하루 사용 목표'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('저장한 목표는 기기에서 자동으로 제한하지 않아요.'),
+          TextField(
+            controller: minutes,
+            enabled: !busy && loaded,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '하루 목표 (분)'),
+          ),
+          if (message != null) Text(message!),
+          if (!loaded && !busy)
+            TextButton(onPressed: load, child: const Text('다시 확인')),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: busy ? null : () => Navigator.pop(context),
+        child: const Text('닫기'),
+      ),
+      FilledButton(
+        onPressed: busy || !loaded ? null : save,
+        child: const Text('목표 저장'),
+      ),
+    ],
+  );
 }
 
 class _Report extends StatelessWidget {
