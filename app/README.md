@@ -1,17 +1,17 @@
 # 아이케어 부모 앱
 
-Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. 앱을 열면 아이의 대표 관심사와 오늘 건넬 질문을 순서대로 읽을 수 있다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/db140334f3d5ab1fac2b4a48633f10ee06a0748e/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
+Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/713596d0ababa4397bc9f53c5e8daa5bb41f11af/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
 
 ## 화면 동작
 
-- **홈**에서 관심사 이름이나 ‘추천 근거 보기’를 누르면 의미, 관찰 기록, 대화 질문, 함께할 활동이 담긴 바텀시트가 열린다.
+- **홈**에서 관심사 카드를 누르면 바로 아래에 의미 설명과 관측한 이용시간이 펼쳐진다. 카드 제목을 다시 누르면 접힌다. 마인크래프트 질문은 홈 하단의 밝은 ‘오늘 건넬 질문’ 카드 한 곳에 표시한다.
 - **분석**에서 날짜와 앱별 이용시간을 확인한다. 홈과 분석에서 ‘사용관리 · 오늘 2시간’ 요약 행을 제거했다.
 - **커뮤니티**에서 글을 누르면 독립된 전체 화면에 제목과 본문이 표시된다. 상단 뒤로가기나 Android 뒤로가기로 읽던 목록에 돌아온다. 로컬 예시 글과 API 게시글에 같은 상세 화면을 사용한다. [API 연결 방법](../admin_server/README.md)
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
 
 기본 실행에는 합성 데이터를 사용한다. 예시에서 마인크래프트 이용시간은 어제 60분, 오늘 90분이고, 오늘의 영상 앱 이용시간은 30분이다.
 
-스크롤이 끝에서 살짝 탄성을 내며 멈춘다. 시스템의 동작 줄이기를 켜면 앱의 탭 페이드, 글 본문 이동, 시트 애니메이션과 탄성 스크롤을 끈다.
+스크롤이 끝에서 살짝 탄성을 내며 멈춘다. 시스템의 동작 줄이기를 켜면 앱의 관심사 카드 펼침, 탭 페이드, 글 본문 이동, 분석 시트 애니메이션과 탄성 스크롤을 끈다.
 
 `ICARE_API_BASE_URL`을 지정하면 부모 홈과 분석은 예시 대신 로그인한 부모의 연결 자녀, 서버 리포트와 최근 7일 이용 기록을 표시한다. 이전 리포트, 분석 중, 기록 부족과 동의 철회 상태를 구분한다. 관심사 근거는 해당 리포트의 관측 기간을 조회하며, 사용 목표는 저장할 수 있지만 기기 사용을 제한하지 않는다. Android에서는 테스트 세션을 보안 저장소에 보관하고 앱 재시작 시 서버에서 다시 확인한다. 웹에서는 세션을 메모리에만 둔다.
 
@@ -25,7 +25,7 @@ A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 �
 
 | 적용 수준 | 레퍼런스 | 아이케어에 가져올 부분 |
 |---|---|---|
-| 부모 앱 적용 | [DesignBookmark · Expand card](https://designbookmark.com/motion#db-expand-card), [Animate UI · Sheet](https://animate-ui.com/docs/primitives/radix-ui/sheet), [Flutter 바텀시트](https://api.flutter.dev/flutter/material/showModalBottomSheet.html) | 관심사를 누르면 같은 제목의 바텀시트가 열린다. 시트는 280ms에 올라오고 210ms에 닫힌다. 전체 화면 게시글은 Android 경로 전환에 맞춰 글이 자연스럽게 자리 잡는다. |
+| 부모 앱 적용 | [DesignBookmark · Expand card](https://designbookmark.com/motion#db-expand-card), [Flutter Expansible](https://api.flutter.dev/flutter/widgets/Expansible-class.html) | 홈의 관심사 카드는 선택한 자리에서 260ms 동안 펼쳐지고 접힌다. 동작 줄이기에서는 내용이 즉시 나타난다. |
 | 분석 탭 적용 | [DesignBookmark · Stat card](https://designbookmark.com/motion#db-stat-card) | 수치에 단위와 날짜를 붙인다. 분석 탭의 막대는 마인크래프트의 어제와 오늘 이용시간을 나란히 보여준다. |
 | 부모 앱 적용 | [DesignBookmark · Bottom bar](https://designbookmark.com/motion#db-bottom-bar), [DesignBookmark · Tab pill](https://designbookmark.com/motion#db-tab-pill), [Apple · Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/), [Flutter 패키지](https://pub.dev/packages/liquid_glass_widgets) | 홈·분석·커뮤니티·내 정보를 떠 있는 유리 캡슐에 담았다. 스크롤할 때 카드의 색이 뒤로 비친다. 탭을 누르거나 가로로 끌면 선택 캡슐을 따라 본문이 짧게 전환된다. 다시 돌아온 탭은 기존 스크롤 위치에서 이어진다. |
 | 가족 연결 후속 후보 | [Mobbin · Connecting & Linking](https://mobbin.com/explore/mobile/flows/connecting-linking), [DesignBookmark · Step progress](https://designbookmark.com/motion#db-step-progress) | 부모가 코드를 발급하고 자녀가 입력하는 흐름, 수집 항목 안내, 권한 설정 결과를 순서대로 보여준다. 코드 만료와 권한 거부는 해당 단계에 안내한다. |

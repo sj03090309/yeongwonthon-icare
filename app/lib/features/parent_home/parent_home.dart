@@ -153,7 +153,7 @@ class _ParentHomeState extends State<ParentHome>
     showPanel(topic.title, [
       Text(topic.description, style: lettering(16)),
       detail('추천 근거', evidence),
-      detail('오늘 건넬 질문', topic.question),
+      if (topic != Topic.game) detail('오늘 건넬 질문', topic.question),
       detail('함께할 활동', topic.activity),
     ]);
   }
@@ -281,7 +281,7 @@ class _ParentHomeState extends State<ParentHome>
                 index: tab,
                 children: [
                   if (parentData == null)
-                    HomeBody(onTopic: showTopic)
+                    const HomeBody()
                   else
                     ConnectedParent(
                       data: parentData!,

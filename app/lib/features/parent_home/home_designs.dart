@@ -2,9 +2,23 @@ import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
 
-class HomeBody extends StatelessWidget {
-  const HomeBody({super.key, required this.onTopic});
-  final ValueChanged<Topic> onTopic;
+class HomeBody extends StatefulWidget {
+  const HomeBody({super.key});
+
+  @override
+  State<HomeBody> createState() => _HomeBodyState();
+}
+
+class _HomeBodyState extends State<HomeBody> {
+  final _game = ExpansibleController();
+  final _video = ExpansibleController();
+
+  @override
+  void dispose() {
+    _game.dispose();
+    _video.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,82 +38,79 @@ class HomeBody extends StatelessWidget {
           style: lettering(13, color: Palette.muted),
         ),
         const SizedBox(height: 16),
-        InterestShelf(onTopic: onTopic),
+        Text('요즘 관심사', style: lettering(18, weight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        _InterestCard(
+          key: const PageStorageKey(Topic.game),
+          topic: Topic.game,
+          controller: _game,
+        ),
+        _InterestCard(
+          key: const PageStorageKey(Topic.video),
+          topic: Topic.video,
+          controller: _video,
+        ),
         const SizedBox(height: 14),
-        QuestionPanel(onOpen: () => onTopic(Topic.game)),
+        const _ConversationCard(),
       ],
     );
   }
 }
 
-class QuestionPanel extends StatelessWidget {
-  const QuestionPanel({super.key, required this.onOpen});
-  final VoidCallback onOpen;
+class _ConversationCard extends StatelessWidget {
+  const _ConversationCard();
 
   @override
-  Widget build(BuildContext context) {
-    const shape = BorderRadius.only(
-      topLeft: Radius.circular(20),
-      topRight: Radius.circular(20),
-      bottomLeft: Radius.circular(5),
-      bottomRight: Radius.circular(20),
-    );
-    return Material(
-      color: Palette.white,
-      borderRadius: shape,
-      child: InkWell(
-        borderRadius: shape,
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Palette.conversationPaper,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.chat_bubble_outline_rounded,
-                    size: 18,
-                    color: Palette.forest,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      '오늘 건넬 질문',
-                      style: lettering(15, weight: FontWeight.w700),
+              const ExcludeSemantics(
+                child: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 18,
+                  color: Palette.conversationInk,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    '오늘 건넬 질문',
+                    style: lettering(
+                      15,
+                      weight: FontWeight.w700,
+                      color: Palette.conversationInk,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              Text(
-                Topic.game.question.replaceFirst(' ', '\n'),
-                semanticsLabel: Topic.game.question,
-                style: lettering(20, weight: FontWeight.w800, height: 1.35),
-              ),
-              const SizedBox(height: 7),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      '추천 근거 보기',
-                      style: lettering(14, weight: FontWeight.w600),
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: Palette.ink,
-                  ),
-                ],
+                ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            '“${Topic.game.question.replaceFirst(' ', '\n')}”',
+            semanticsLabel: Topic.game.question,
+            style: lettering(
+              21,
+              color: Palette.conversationInk,
+              weight: FontWeight.w800,
+              height: 1.35,
+            ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class TopicLinks extends StatelessWidget {
@@ -136,88 +147,187 @@ class TopicLinks extends StatelessWidget {
   );
 }
 
-class InterestShelf extends StatelessWidget {
-  const InterestShelf({super.key, required this.onTopic});
-  final ValueChanged<Topic> onTopic;
+class _InterestCard extends StatelessWidget {
+  const _InterestCard({
+    super.key,
+    required this.topic,
+    required this.controller,
+  });
+
+  final Topic topic;
+  final ExpansibleController controller;
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('요즘 관심사', style: lettering(18, weight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Material(
-        color: Palette.forest,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => onTopic(Topic.game),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        Topic.game.title,
-                        style: lettering(
-                          24,
-                          weight: FontWeight.w800,
-                          color: Palette.white,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '이틀 연속 이용',
-                        style: lettering(15, color: Palette.mint),
-                      ),
-                    ],
-                  ),
-                ),
-                if (MediaQuery.textScalerOf(context).scale(16) < 24)
-                  const TopicBlocks(),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: Palette.mint,
-                ),
-              ],
+  Widget build(BuildContext context) {
+    final featured = topic == Topic.game;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Expansible(
+        controller: controller,
+        maintainState: false,
+        animationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : const AnimationStyle(
+                duration: Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                reverseCurve: Curves.easeInCubic,
+              ),
+        headerBuilder: (context, animation) {
+          final chevron = RotationTransition(
+            turns: animation.drive(Tween<double>(begin: 0, end: .5)),
+            child: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 22,
+              color: featured ? Palette.mint : Palette.ink,
             ),
-          ),
+          );
+          return Semantics(
+            container: true,
+            button: true,
+            expanded: controller.isExpanded,
+            onTap: controller.toggle,
+            child: Material(
+              color: featured ? Palette.forest : Colors.transparent,
+              child: InkWell(
+                onTap: controller.toggle,
+                excludeFromSemantics: true,
+                child: featured
+                    ? _FeaturedInterestHeader(chevron: chevron)
+                    : _VideoInterestHeader(chevron: chevron),
+              ),
+            ),
+          );
+        },
+        bodyBuilder: (context, animation) => Semantics(
+          container: true,
+          explicitChildNodes: true,
+          child: _InterestDetail(topic: topic),
         ),
       ),
-      Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => onTopic(Topic.video),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.smart_display_outlined,
-                  size: 22,
-                  color: Palette.brand,
+    );
+  }
+}
+
+class _FeaturedInterestHeader extends StatelessWidget {
+  const _FeaturedInterestHeader({required this.chevron});
+
+  final Widget chevron;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                Topic.game.title,
+                style: lettering(
+                  24,
+                  weight: FontWeight.w800,
+                  color: Palette.white,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    Topic.video.title,
-                    style: lettering(16, weight: FontWeight.w600),
-                  ),
-                ),
-                Text(
-                  '${Topic.video.today}분',
-                  style: lettering(15, color: Palette.muted),
-                ),
-                const Icon(Icons.chevron_right_rounded, size: 20),
-              ],
-            ),
+              ),
+              const SizedBox(height: 4),
+              Text('이틀 연속 이용', style: lettering(15, color: Palette.mint)),
+            ],
           ),
         ),
+        if (MediaQuery.textScalerOf(context).scale(16) < 24)
+          const TopicBlocks(),
+        chevron,
+      ],
+    ),
+  );
+}
+
+class _VideoInterestHeader extends StatelessWidget {
+  const _VideoInterestHeader({required this.chevron});
+
+  final Widget chevron;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+    child: Row(
+      children: [
+        const Icon(
+          Icons.smart_display_outlined,
+          size: 22,
+          color: Palette.brand,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            Topic.video.title,
+            style: lettering(16, weight: FontWeight.w600),
+          ),
+        ),
+        Text(
+          '${Topic.video.today}분',
+          style: lettering(15, color: Palette.muted),
+        ),
+        chevron,
+      ],
+    ),
+  );
+}
+
+class _InterestDetail extends StatelessWidget {
+  const _InterestDetail({required this.topic});
+
+  final Topic topic;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Palette.white,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(topic.description, style: lettering(15, color: Palette.muted)),
+          const SizedBox(height: 12),
+          Text('이용 기록', style: lettering(14, weight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (topic == Topic.game)
+                _UsagePill(day: '어제', minutes: topic.yesterday),
+              _UsagePill(day: '오늘', minutes: topic.today),
+            ],
+          ),
+        ],
       ),
-    ],
+    ),
+  );
+}
+
+class _UsagePill extends StatelessWidget {
+  const _UsagePill({required this.day, required this.minutes});
+
+  final String day;
+  final int minutes;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Palette.mint,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      child: Text(
+        '$day $minutes분',
+        style: lettering(14, weight: FontWeight.w600, color: Palette.forest),
+      ),
+    ),
   );
 }
 
