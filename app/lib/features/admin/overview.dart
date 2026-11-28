@@ -29,7 +29,7 @@ class _OverviewState extends State<Overview> {
   String? error;
   late String source;
   String days = '7';
-  bool busy = true;
+  bool busy = true, errorsExpanded = false;
   int sequence = 0;
   @override
   void initState() {
@@ -68,60 +68,6 @@ class _OverviewState extends State<Overview> {
     }
   }
 
-  void showErrors(Json d) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: white,
-        title: Text('운영 오류 상세', style: font(21, w: FontWeight.w800)),
-        content: SizedBox(
-          width: 490,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '최근 $days일 · ${sourceLabels[source]}',
-                  style: font(13, c: muted),
-                ),
-                const SizedBox(height: 14),
-                if (d['limited'] > 0)
-                  Text(
-                    '분석 모델 호출 제한 ${d['limited']}건',
-                    style: font(13, w: FontWeight.w700),
-                  ),
-                if (records(d['errorGroups']).isEmpty && d['limited'] == 0)
-                  const MessageBox('기록된 오류가 없습니다.'),
-                for (final g in records(d['errorGroups']))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 7),
-                    child: Text(
-                      '${g['kind'] == 'upload' ? '통계 전송' : '리포트 생성'} · ${errorName(g['code'])}   ${g['n']}건',
-                      style: font(13, w: FontWeight.w700),
-                    ),
-                  ),
-                if (records(d['recentErrors']).isNotEmpty) ...[
-                  const Divider(),
-                  Text('최근 요청', style: font(13, w: FontWeight.w700)),
-                ],
-                for (final e in records(d['recentErrors']))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: SelectableText(
-                      '${timeText(e['atMs'])}   ${errorName(e['code'])}\n${e['requestId']}',
-                      style: font(12, c: muted),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: [Act('닫기', onTap: () => Navigator.pop(context))],
-      ),
-    );
-  }
-
   static const sourceLabels = {
     'synthetic': '합성 데이터',
     'live': '실기기 데이터',
@@ -136,7 +82,7 @@ class _OverviewState extends State<Overview> {
         key: const PageStorageKey('overview-scroll'),
         padding: EdgeInsets.fromLTRB(
           compact ? 16 : 36,
-          compact ? 23 : 30,
+          compact ? 25 : 37,
           compact ? 16 : 36,
           34,
         ),
@@ -170,7 +116,7 @@ class _OverviewState extends State<Overview> {
                 IconButton(
                   tooltip: '현황 새로고침',
                   onPressed: busy ? null : load,
-                  icon: const Icon(Icons.refresh, size: 20, color: pine),
+                  icon: const Icon(Icons.refresh, size: 20, color: accent),
                 ),
               ],
             ),
@@ -181,16 +127,9 @@ class _OverviewState extends State<Overview> {
           else if (d == null)
             waiting()
           else ...[
-            if (wide) ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 7, child: _spotlight(d)),
-                  const SizedBox(width: 18),
-                  Expanded(flex: 5, child: _health(d)),
-                ],
-              ),
-              const SizedBox(height: 18),
+            _summary(d),
+            const SizedBox(height: 18),
+            if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -198,14 +137,10 @@ class _OverviewState extends State<Overview> {
                   const SizedBox(width: 18),
                   Expanded(flex: 5, child: _activity(d)),
                 ],
-              ),
-            ] else ...[
-              _spotlight(d),
-              const SizedBox(height: 13),
-              _health(d),
-              const SizedBox(height: 13),
+              )
+            else ...[
               _queue(d),
-              const SizedBox(height: 13),
+              const SizedBox(height: 14),
               _activity(d),
             ],
             const SizedBox(height: 18),
@@ -216,158 +151,264 @@ class _OverviewState extends State<Overview> {
     },
   );
 
-  Widget _spotlight(Json d) {
-    final queue = records(d['reviewQueue']);
-    final next = queue.firstOrNull;
-    return LayoutBuilder(
+  Widget _summary(Json d) => Panel(
+    padding: EdgeInsets.zero,
+    child: LayoutBuilder(
       builder: (context, box) {
-        final small = box.maxWidth < 450;
-        final copy = Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        final wide = box.maxWidth >= 760;
+        final padding = EdgeInsets.fromLTRB(
+          wide ? 27 : 19,
+          18,
+          wide ? 27 : 19,
+          20,
+        );
+        final pending = Padding(padding: padding, child: _pending(d));
+        final errors = Padding(padding: padding, child: _errors(d));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '검토 대기 신고',
-              style: font(15, w: FontWeight.w700, c: pine),
-            ),
-            const SizedBox(height: 4),
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: numText(d['pending']),
-                    style: font(
-                      small ? 54 : 63,
-                      w: FontWeight.w800,
-                      h: 1.12,
-                      c: pine,
+            if (wide)
+              IntrinsicHeight(
+                child: Row(
+                  children: [
+                    Expanded(flex: 5, child: pending),
+                    const VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      indent: 23,
+                      endIndent: 23,
                     ),
-                  ),
-                  TextSpan(
-                    text: ' 건',
-                    style: font(21, w: FontWeight.w700, c: pine),
-                  ),
-                ],
-              ),
+                    Expanded(flex: 7, child: errors),
+                  ],
+                ),
+              )
+            else ...[
+              pending,
+              const Divider(height: 1),
+              errors,
+            ],
+            AnimatedSize(
+              duration: motionDuration(context, 240),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: errorsExpanded
+                  ? _errorDetails(d, wide)
+                  : const SizedBox(width: double.infinity),
             ),
-            const SizedBox(height: 5),
-            Text(
-              next == null
-                  ? '접수된 신고를 모두 확인했습니다.'
-                  : '최초 접수  ${timeText(next['createdAt'])}',
-              style: font(12.5, c: pine),
-            ),
-            if (next != null) ...[
-              const SizedBox(height: 16),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _pending(Json d) {
+    final next = records(d['reviewQueue']).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text('검토 대기 신고', style: font(16, w: FontWeight.w600)),
+        const SizedBox(height: 4),
+        _number(d['pending'], 52),
+        const SizedBox(height: 9),
+        if (next == null)
+          Text('접수된 신고를 모두 확인했습니다.', style: font(13, c: muted))
+        else
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               Act(
                 '가장 오래된 신고 열기',
                 filled: true,
-                icon: Icons.arrow_forward_rounded,
                 onTap: () => widget.openCases(next['id']),
               ),
+              Text(
+                '최초 접수  ${timeText(next['createdAt'])}',
+                style: font(12, c: muted),
+              ),
             ],
-          ],
-        );
-        return Container(
-          constraints: const BoxConstraints(minHeight: 218),
-          padding: EdgeInsets.fromLTRB(small ? 18 : 25, 19, small ? 6 : 18, 19),
-          decoration: BoxDecoration(
-            color: leaf,
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: const Color(0xffd9e4ad)),
           ),
-          child: Row(
-            children: [
-              Expanded(child: copy),
-              if (box.maxWidth >= 310)
-                SizedBox(
-                  width: (box.maxWidth * (small ? 0.31 : 0.42)).clamp(
-                    98.0,
-                    265.0,
-                  ),
-                  height: small ? 125 : 176,
-                  child: Image.asset(
-                    'assets/admin/review_inbox.webp',
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
+      ],
+    );
+  }
+
+  Widget _number(int value, double size) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: numText(value),
+          style: font(size, w: FontWeight.w600, h: 1.14),
+        ),
+        TextSpan(
+          text: ' 건',
+          style: font(size * .35, c: muted),
+        ),
+      ],
+    ),
+  );
+
+  Widget _errors(Json d) {
+    final attempts = d['attempts'] as int, failures = d['uploadErrors'] as int;
+    final transfer = _errorMetric(
+      '통계 전송 실패',
+      failures,
+      attempts == 0
+          ? '관측된 전송 시도 없음'
+          : '전송 ${numText(attempts)}건 중 ${(100 * failures / attempts).toStringAsFixed(1)}%',
+    );
+    final report = _errorMetric(
+      '리포트 생성 실패',
+      d['reportErrors'],
+      d['lastReport'] == null
+          ? '최근 성공 기록 없음'
+          : '최근 성공 ${timeText(d['lastReport'])}',
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('오류 현황', style: font(16, w: FontWeight.w600)),
+            ),
+            Semantics(
+              expanded: errorsExpanded,
+              child: TextButton(
+                onPressed: () =>
+                    setState(() => errorsExpanded = !errorsExpanded),
+                style: TextButton.styleFrom(
+                  foregroundColor: accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                 ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _health(Json d) {
-    final attempts = d['attempts'] as int,
-        uploadErrors = d['uploadErrors'] as int,
-        reportErrors = d['reportErrors'] as int;
-    final total = uploadErrors + reportErrors;
-    return Panel(
-      padding: const EdgeInsets.fromLTRB(20, 13, 18, 16),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 187),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            BlockTitle(
-              '오류 현황',
-              action: TextAction('상세 보기', () => showErrors(d)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      errorsExpanded ? '오류 상세 접기' : '오류 상세 보기',
+                      style: font(13, c: accent),
+                    ),
+                    const SizedBox(width: 3),
+                    AnimatedRotation(
+                      turns: errorsExpanded ? .5 : 0,
+                      duration: motionDuration(context, 210),
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            Text(
-              '최근 $days일 · ${sourceLabels[source]}',
-              style: font(12, c: muted),
-            ),
-            const SizedBox(height: 8),
-            _errorRow(
-              '통계 전송 실패',
-              attempts == 0
-                  ? '관측된 전송 시도 없음'
-                  : '전송 ${numText(attempts)}건 중 ${(100 * uploadErrors / attempts).toStringAsFixed(1)}%',
-              uploadErrors,
-              Icons.sync_problem_outlined,
-            ),
-            const Divider(height: 13, color: line),
-            _errorRow(
-              '리포트 생성 실패',
-              d['lastReport'] == null
-                  ? '최근 성공 기록 없음'
-                  : '최근 성공 ${timeText(d['lastReport'])}',
-              reportErrors,
-              Icons.description_outlined,
-            ),
-            if (total == 0 && d['limited'] > 0)
-              Text('분석 요청 제한 ${d['limited']}건', style: font(12, c: gold)),
           ],
         ),
-      ),
+        Text('최근 $days일 · ${sourceLabels[source]}', style: font(12, c: muted)),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: transfer),
+            const SizedBox(width: 14),
+            Expanded(child: report),
+          ],
+        ),
+        if (d['limited'] > 0)
+          Text('분석 요청 제한 ${d['limited']}건', style: font(12, c: warning)),
+      ],
     );
   }
 
-  Widget _errorRow(String title, String sub, int value, IconData icon) => Row(
+  Widget _errorMetric(String title, int count, String note) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Glyph(
-        icon,
-        size: 34,
-        fg: value == 0 ? green : clay,
-        bg: value == 0 ? mint : blush,
+      Text(
+        title,
+        style: font(13, c: muted, w: FontWeight.w600),
       ),
-      const SizedBox(width: 11),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: font(14, w: FontWeight.w700)),
-            Text(sub, style: font(11.5, c: muted)),
-          ],
-        ),
-      ),
-      const SizedBox(width: 4),
-      Text('${numText(value)}건', style: font(18, w: FontWeight.w800)),
+      _number(count, 35),
+      const SizedBox(height: 4),
+      Text(note, style: font(12, c: muted)),
     ],
   );
+
+  Widget _errorDetails(Json d, bool wide) {
+    final groups = records(d['errorGroups']),
+        recent = records(d['recentErrors']);
+    final types = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('오류 유형', style: font(14, w: FontWeight.w700)),
+        if (groups.isEmpty && d['limited'] == 0)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('기록된 오류가 없습니다.'),
+          ),
+        if (d['limited'] > 0)
+          Text('분석 모델 호출 제한 ${d['limited']}건', style: font(13)),
+        for (final g in groups)
+          Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Text(
+              "${g['kind'] == 'upload' ? '통계 전송' : '리포트 생성'} · ${errorName(g['code'])}  ${g['n']}건",
+              style: font(13),
+            ),
+          ),
+      ],
+    );
+    final requests = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('최근 요청', style: font(14, w: FontWeight.w700)),
+        for (final e in recent)
+          Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(timeText(e['atMs']), style: font(12, c: muted)),
+                Text(errorName(e['code']), style: font(13)),
+                SelectableText(
+                  e['requestId'],
+                  semanticsLabel: "요청 ID ${e['requestId']}",
+                  style: font(12, c: muted),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: wide ? 27 : 19,
+            vertical: 18,
+          ),
+          child: recent.isEmpty
+              ? types
+              : wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: types),
+                    Expanded(flex: 7, child: requests),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [types, const SizedBox(height: 16), requests],
+                ),
+        ),
+      ],
+    );
+  }
 
   Widget _queue(Json d) {
     final rows = records(d['reviewQueue']);
@@ -440,8 +481,8 @@ class _OverviewState extends State<Overview> {
                                   ? Icons.article_outlined
                                   : Icons.chat_bubble_outline,
                               size: 33,
-                              fg: pine,
-                              bg: mint,
+                              fg: muted,
+                              bg: paper,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -517,10 +558,12 @@ class _OverviewState extends State<Overview> {
                 '통계 수신',
                 d['attempts'] - d['uploadErrors'],
                 '건',
-                pine,
+                accent,
               ),
             ),
-            Expanded(child: _figure('리포트 완료', d['completed'], '건', amber)),
+            Expanded(
+              child: _figure('리포트 완료', d['completed'], '건', chartSecondary),
+            ),
           ],
         ),
         const SizedBox(height: 9),
@@ -560,7 +603,7 @@ class _OverviewState extends State<Overview> {
           children: [
             TextSpan(
               text: numText(n),
-              style: font(26, h: 1.23, w: FontWeight.w800),
+              style: font(29, h: 1.25, w: FontWeight.w600),
             ),
             TextSpan(
               text: ' $unit',
@@ -588,7 +631,7 @@ class _OverviewState extends State<Overview> {
               children: [
                 Text(
                   '보호자 ${numText(parents)}명',
-                  style: font(13, w: FontWeight.w700, c: pine),
+                  style: font(13, w: FontWeight.w600),
                 ),
                 Text(
                   '자녀 ${numText(children)}명',
@@ -609,12 +652,12 @@ class _OverviewState extends State<Overview> {
                     if (parents > 0)
                       Expanded(
                         flex: parents,
-                        child: const ColoredBox(color: green),
+                        child: const ColoredBox(color: accent),
                       ),
                     if (children > 0)
                       Expanded(
                         flex: children,
-                        child: const ColoredBox(color: Color(0xffc0cf81)),
+                        child: const ColoredBox(color: Color(0xffaec6e0)),
                       ),
                   ],
                 ),
@@ -622,8 +665,8 @@ class _OverviewState extends State<Overview> {
             ),
           ],
         );
-        final count = _figure('전체 회원', members, '명', pine);
-        final family = _figure('연결 가족', d['families'], '가족', blue);
+        final count = _figure('전체 회원', members, '명', accent);
+        final family = _figure('연결 가족', d['families'], '가족', chartSecondary);
         final action = TextAction('회원 목록 보기', widget.openMembers);
         if (box.maxWidth < 650) {
           return Column(

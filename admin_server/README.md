@@ -31,7 +31,8 @@ export ICARE_ADMIN_USER ICARE_ADMIN_PASSWORD
 
 - **운영 현황**은 가장 오래 대기한 신고의 원문을 바로 열고, 오류와 서비스 활동에는 선택한 기간·출처를 함께 표시합니다. 날짜별 막대에 포인터를 올리거나 키보드 방향키를 누르면 실제 건수를 읽을 수 있습니다. 신고 대기열의 접수·검토 흐름은 Discourse를 참고했습니다. [Discourse 신고 검토 가이드](https://meta.discourse.org/t/discourse-moderation-guide-part-3-managing-content/406266)
 - **회원 관리와 신고 처리**는 상태 탭, 검색·유형 필터, 결과 목록을 한 표 안에 둡니다. 넓은 창에서는 선택한 항목의 원문과 이력이 옆에 열리고, 좁은 창에서는 목록으로 돌아가 검색 조건을 이어갈 수 있습니다. [IBM Carbon 데이터 표](https://carbondesignsystem.com/components/data-table/usage/) · [Android 목록·상세 레이아웃](https://developer.android.com/design/ui/mobile/guides/layout-and-content/common-layouts)
-- **탐색**은 아이케어 부모 앱의 녹색과 한글 서체를 이어받았습니다. 세 메뉴를 항상 표시하고 선택한 메뉴의 색만 짧게 전환합니다. 기기의 모션 줄이기 설정을 따릅니다. [DesignBookmark Motion](https://designbookmark.com/motion)
+- 상단 메뉴와 상태 필터에서는 흰색 선택 표시가 누른 항목으로 이동합니다. 운영 현황의 ‘오류 상세 보기’는 카드 안에서 오류 유형과 최근 요청을 펼칩니다. [Segmented control](https://designbookmark.com/motion#db-segmented-control) · [Expand card](https://designbookmark.com/motion#db-expand-card)
+- 회원과 신고 조치 버튼은 서버 응답을 기다리는 동안 ‘저장 중’을 표시하고, 저장되면 체크 표시와 ‘저장 완료’로 바뀝니다. 모션 줄이기를 켜면 선택과 펼침, 저장 피드백이 즉시 전환됩니다. [Loading to success](https://designbookmark.com/motion#db-loading-success) · [Apple 모션 가이드](https://developer.apple.com/design/human-interface-guidelines/motion)
 
 ## 회원과 신고를 Android에서 확인
 

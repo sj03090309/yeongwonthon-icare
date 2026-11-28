@@ -10,7 +10,7 @@
 
 - `server/cmd/server`: 실행 진입점과 환경 설정.
 - `server/internal/api`: 라우팅, 세션·가족·동의·사용량·리포트 API와 테스트.
-- `server/go.mod`, `server/go.sum`, `server/.env.example`, `server/README.md`: 의존성, 설정 예시, 실행 방법.
+- `server/go.mod`, `server/go.sum`, 루트 `.env.example`, `server/README.md`: 의존성, 설정 예시, 실행 방법.
 
 ## 작업 순서
 

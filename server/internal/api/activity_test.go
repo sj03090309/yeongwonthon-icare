@@ -99,6 +99,105 @@ func TestActivitySnapshotsConsentAndPrivacy(t *testing.T) {
 	}
 }
 
+func TestOlderBatchCannotOverwriteNewerSnapshot(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	batch := func(id string, hours, duration int) map[string]any {
+		return map[string]any{"batchId": id, "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Format(time.RFC3339), "to": day.Add(time.Duration(hours) * time.Hour).Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "appKey": "game", "category": "game", "durationMs": duration, "quality": "estimated"}}}
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch("newer", 20, 2000)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch("older", 10, 1000)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	path := fmt.Sprintf("/v1/children/%s/usage?from=%s&to=%s&source=synthetic", childID, day.Format("2006-01-02"), day.Format("2006-01-02"))
+	w := callJSON(t, s, http.MethodGet, path, parent, nil)
+	var response struct {
+		Usage []struct {
+			Duration int `json:"durationMs"`
+		} `json:"usage"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 || len(response.Usage) != 1 || response.Usage[0].Duration != 2000 {
+		t.Fatalf("snapshot: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+func TestHistoricalUploadKeepsMostRecentReportPeriod(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	latestDay := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	batch := func(id string, day time.Time) map[string]any {
+		return map[string]any{"batchId": id, "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Format(time.RFC3339), "to": day.Add(time.Hour).Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": id, "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": 1000, "quality": "estimated"}}}
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch("recent", latestDay)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	s.jobs.Wait()
+	s.reportGate <- struct{}{}
+	held := true
+	defer func() {
+		if held {
+			<-s.reportGate
+		}
+	}()
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch("late", latestDay.AddDate(0, 0, -3))); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	var end string
+	if err := s.db.QueryRow("SELECT period_end FROM report_jobs WHERE child_id=? AND source=?", childID, "synthetic").Scan(&end); err != nil || end != latestDay.Format("2006-01-02") {
+		t.Fatalf("report period end: %s (%v)", end, err)
+	}
+	<-s.reportGate
+	held = false
+	s.jobs.Wait()
+	w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/latest?source=synthetic", parent, nil)
+	var result report
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Period["to"] != end || len(result.Interests) != 1 || len(result.Interests[0].EvidenceIDs) != 2 {
+		t.Fatalf("updated report: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+func TestMidnightEndIsExcludedFromActivityPeriod(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	zone, err := time.LoadLocation("Asia/Seoul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(zone)
+	end := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
+	day := end.AddDate(0, 0, -1)
+	batch := map[string]any{"batchId": "complete-day", "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "Asia/Seoul"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": 1000, "quality": "complete"}}}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	s.jobs.Wait()
+	w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/latest?source=synthetic", parent, nil)
+	var result report
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Period["to"] != day.Format("2006-01-02") {
+		t.Fatalf("midnight report: %d %s (%v)", w.Code, w.Body, err)
+	}
+	batch["batchId"] = "outside-period"
+	batch["usage"] = []map[string]any{{"id": "u2", "localDate": end.Format("2006-01-02"), "category": "game", "durationMs": 1000, "quality": "complete"}}
+	if w = postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 422 {
+		t.Fatalf("excluded day accepted: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestActivityRejectsInvalidAndDeletesData(t *testing.T) {
 	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
 	if err != nil {
@@ -117,6 +216,84 @@ func TestActivityRejectsInvalidAndDeletesData(t *testing.T) {
 	}
 	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("later", 1000)); w.Code != 403 {
 		t.Fatalf("after deletion: %d", w.Code)
+	}
+}
+
+func TestConsentReenabledAfterDataDeletionDoesNotRestoreOldData(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	batch := sampleBatch("before-delete", 1000)
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	s.jobs.Wait()
+	if w := callJSON(t, s, http.MethodDelete, "/v1/me/activity-data", child, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := callJSON(t, s, http.MethodPut, "/v1/me/consent", child, map[string]any{"version": "v1", "scopes": []string{"usage"}, "enabled": true}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	day := batch["usage"].([]map[string]any)[0]["localDate"].(string)
+	path := fmt.Sprintf("/v1/children/%s/usage?from=%s&to=%s&source=synthetic", childID, day, day)
+	w := callJSON(t, s, http.MethodGet, path, parent, nil)
+	var usage struct {
+		Usage []usageRow `json:"usage"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &usage); err != nil || w.Code != 200 || len(usage.Usage) != 0 {
+		t.Fatalf("deleted usage restored: %d %s (%v)", w.Code, w.Body, err)
+	}
+	w = callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/latest?source=synthetic", parent, nil)
+	var result struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Status != "empty" {
+		t.Fatalf("deleted report restored: %d %s (%v)", w.Code, w.Body, err)
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("after-reenable", 2000)); w.Code != 200 {
+		t.Fatalf("upload after consent: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestActivityRejectsUnknownTimeBands(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, _, child := testFamily(t, s)
+	batch := sampleBatch("invalid-band", 1000)
+	row := batch["usage"].([]map[string]any)[0]
+	row["timeBands"] = map[string]int{"mornng": 1000}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 422 {
+		t.Fatalf("unknown time band accepted: %d %s", w.Code, w.Body)
+	}
+	batch["batchId"] = "valid-band"
+	row["timeBands"] = map[string]int{"morning": 1000, "afternoon": 0, "evening": 0, "night": 0}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+		t.Fatalf("valid time bands rejected: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestActivityRejectsDurationBeyondObservedDayInterval(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, _, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	batch := map[string]any{"batchId": "too-long", "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Add(23*time.Hour + 30*time.Minute).Format(time.RFC3339), "to": day.Add(24*time.Hour + 30*time.Minute).Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": 1800001, "quality": "estimated"}}}
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 422 {
+		t.Fatalf("duration exceeds observed part of day: %d %s", w.Code, w.Body)
+	}
+	batch["batchId"] = "within-range"
+	batch["usage"].([]map[string]any)[0]["durationMs"] = 1800000
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+		t.Fatalf("duration at observed limit: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -139,5 +316,115 @@ func TestActivityRejectsOversizeAndInvalidTimezone(t *testing.T) {
 	input["period"].(map[string]any)["timeZone"] = "not/a-zone"
 	if w = postJSON(t, s, "/v1/activity/batches", child, input); w.Code != 422 {
 		t.Fatalf("timezone: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestEvidenceIDCannotIdentifyDifferentSnapshots(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, _, child := testFamily(t, s)
+	first := sampleBatch("first", 1000)
+	if w := postJSON(t, s, "/v1/activity/batches", child, first); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	second := sampleBatch("second", 2000)
+	second["usage"].([]map[string]any)[0]["appKey"] = "different-app"
+	if w := postJSON(t, s, "/v1/activity/batches", child, second); w.Code != 409 {
+		t.Fatalf("ambiguous evidence ID accepted: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestUsageGoalIsNotReportedAsEnforced(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	_, stranger := getSession(t, s, "parent")
+	path := "/v1/children/" + childID + "/usage-goals"
+	payload := map[string]any{"appKey": "game", "dailyLimitMs": 3600000}
+	if w := callJSON(t, s, http.MethodPut, path, stranger, payload); w.Code != 403 {
+		t.Fatalf("stranger: %d %s", w.Code, w.Body)
+	}
+	w := callJSON(t, s, http.MethodPut, path, parent, payload)
+	var response struct {
+		Enforced     bool `json:"enforced"`
+		DailyLimitMs int  `json:"dailyLimitMs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 || response.Enforced || response.DailyLimitMs != 3600000 {
+		t.Fatalf("goal: %d %s %v", w.Code, w.Body, err)
+	}
+	if w = callJSON(t, s, http.MethodPut, path, parent, map[string]any{"dailyLimitMs": -1}); w.Code != 422 {
+		t.Fatalf("negative goal: %d %s", w.Code, w.Body)
+	}
+	if w = callJSON(t, s, http.MethodPut, "/v1/me/consent", child, map[string]any{"version": "v1", "scopes": []string{"usage"}, "enabled": false}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w = callJSON(t, s, http.MethodPut, path, parent, payload); w.Code != 403 {
+		t.Fatalf("revoked goal: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestParentReadsSavedUsageGoalsWithConsent(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	path := "/v1/children/" + childID + "/usage-goals"
+	if w := callJSON(t, s, http.MethodPut, path, parent, map[string]any{"appKey": "game", "dailyLimitMs": 3600000}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	w := callJSON(t, s, http.MethodGet, path, parent, nil)
+	var result struct {
+		Goals []struct {
+			AppKey       string `json:"appKey"`
+			DailyLimitMs int64  `json:"dailyLimitMs"`
+			Enforced     bool   `json:"enforced"`
+		} `json:"goals"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || len(result.Goals) != 1 || result.Goals[0].AppKey != "game" || result.Goals[0].DailyLimitMs != 3600000 || result.Goals[0].Enforced {
+		t.Fatalf("goals: %d %s (%v)", w.Code, w.Body, err)
+	}
+	_, outsider := getSession(t, s, "parent")
+	if w = callJSON(t, s, http.MethodGet, path, outsider, nil); w.Code != 403 {
+		t.Fatalf("unrelated parent: %d", w.Code)
+	}
+	if w = callJSON(t, s, http.MethodPut, "/v1/me/consent", child, map[string]any{"version": "v1", "scopes": []string{"usage"}, "enabled": false}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w = callJSON(t, s, http.MethodGet, path, parent, nil); w.Code != 403 {
+		t.Fatalf("revoked consent: %d", w.Code)
+	}
+}
+
+func TestUsageGoalDistinguishesOverallAndAppKeys(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, _ := testFamily(t, s)
+	path := "/v1/children/" + childID + "/usage-goals"
+	if w := callJSON(t, s, http.MethodPut, path, parent, map[string]any{"dailyLimitMs": 1000}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := callJSON(t, s, http.MethodPut, path, parent, map[string]any{"appKey": "   ", "dailyLimitMs": 2000}); w.Code != 422 {
+		t.Fatalf("whitespace key accepted: %d %s", w.Code, w.Body)
+	}
+	w := callJSON(t, s, http.MethodGet, path, parent, nil)
+	var response struct {
+		Goals []struct {
+			AppKey *string `json:"appKey"`
+			Limit  int     `json:"dailyLimitMs"`
+		} `json:"goals"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 || len(response.Goals) != 1 || response.Goals[0].AppKey != nil || response.Goals[0].Limit != 1000 {
+		t.Fatalf("overall goal: %d %s (%v)", w.Code, w.Body, err)
 	}
 }
