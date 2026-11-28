@@ -32,6 +32,7 @@ final class ActivityQueue {
     private static final class State {
         boolean enabled;
         String epoch = "";
+        String withdrawal = "";
         final List<Entry> entries = new ArrayList<>();
     }
 
@@ -48,6 +49,7 @@ final class ActivityQueue {
     String enable() throws IOException {
         synchronized (lock) {
             State state = read();
+            if (!state.withdrawal.isEmpty()) throw new IllegalStateException("withdrawal pending");
             if (!state.enabled) {
                 state.enabled = true;
                 state.epoch = UUID.randomUUID().toString();
@@ -58,9 +60,39 @@ final class ActivityQueue {
     }
     void disable() throws IOException {
         synchronized (lock) {
-            State state = new State();
+            State state = read();
+            state.enabled = false;
+            state.epoch = "";
+            state.entries.clear();
             write(state);
             clearInterruptedWrites();
+        }
+    }
+    String requestWithdrawal() throws IOException {
+        synchronized (lock) {
+            State state = read();
+            state.enabled = false;
+            state.epoch = "";
+            state.entries.clear();
+            if (state.withdrawal.isEmpty()) state.withdrawal = UUID.randomUUID().toString();
+            write(state);
+            clearInterruptedWrites();
+            return state.withdrawal;
+        }
+    }
+    boolean withdrawalPending() throws IOException {
+        synchronized (lock) { return !read().withdrawal.isEmpty(); }
+    }
+    String withdrawalId() throws IOException {
+        synchronized (lock) { return read().withdrawal; }
+    }
+    boolean acknowledgeWithdrawal(String id) throws IOException {
+        synchronized (lock) {
+            State state = read();
+            if (state.withdrawal.isEmpty() || !state.withdrawal.equals(id)) return false;
+            state.withdrawal = "";
+            write(state);
+            return true;
         }
     }
     boolean enqueue(String epoch, String batchId, String payload) throws IOException {
@@ -104,8 +136,9 @@ final class ActivityQueue {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             state.enabled = in.readBoolean();
             state.epoch = readString(in);
+            state.withdrawal = readString(in);
             int count = in.readInt();
-            if (count < 0 || count > MAX_ENTRIES || (state.enabled && state.epoch.isEmpty()) || (!state.enabled && count != 0))
+            if (count < 0 || count > MAX_ENTRIES || (state.enabled && (state.epoch.isEmpty() || !state.withdrawal.isEmpty())) || (!state.enabled && count != 0))
                 throw new IOException("invalid activity queue");
             for (int i = 0; i < count; i++) state.entries.add(new Entry(readString(in), readString(in), readString(in)));
             if (in.read() != -1) throw new IOException("invalid activity queue");
@@ -132,6 +165,7 @@ final class ActivityQueue {
                  DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream))) {
                 out.writeBoolean(state.enabled);
                 writeString(out, state.epoch);
+                writeString(out, state.withdrawal);
                 out.writeInt(state.entries.size());
                 for (Entry entry : state.entries) {
                     writeString(out, entry.batchId);

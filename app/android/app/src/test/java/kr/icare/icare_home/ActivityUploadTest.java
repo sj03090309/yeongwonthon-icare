@@ -54,6 +54,25 @@ public class ActivityUploadTest {
         } finally { call.finish.countDown(); executor.shutdownNow(); }
     }
 
+    @Test public void withdrawalCancelsUploadAndPersistsServerRequest() throws Exception {
+        var dir = Files.createTempDirectory("upload");
+        ActivityQueue queue = new ActivityQueue(dir);
+        String epoch = queue.enable();
+        queue.enqueue(epoch, "one", "payload");
+        ActivityUpload upload = new ActivityUpload(queue);
+        BlockingCall call = new BlockingCall();
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var result = executor.submit(() -> upload.send(queue.entries().get(0), call));
+            assertTrue(call.started.await(5, TimeUnit.SECONDS));
+            String request = upload.withdraw();
+            assertTrue(call.cancelled.await(5, TimeUnit.SECONDS));
+            assertEquals(request, new ActivityQueue(dir).withdrawalId());
+            assertThrows(IllegalStateException.class, upload::enable);
+            call.finish.countDown();
+            assertEquals(ActivityUpload.Result.REVOKED, result.get(5, TimeUnit.SECONDS));
+        } finally { call.finish.countDown(); executor.shutdownNow(); }
+    }
     @Test public void staleAndConcurrentUploadAreNotSent() throws Exception {
         ActivityQueue queue = new ActivityQueue(Files.createTempDirectory("upload"));
         String epoch = queue.enable();

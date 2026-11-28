@@ -82,6 +82,23 @@ public class ActivityQueueTest {
         assertEquals(1, restarted.entries().size());
         assertEquals("valid", restarted.entries().get(0).batchId);
     }
+    @Test public void offlineWithdrawalStaysPendingAndBlocksReenableAcrossRestart() throws Exception {
+        Path dir = Files.createTempDirectory("activity-queue");
+        ActivityQueue queue = new ActivityQueue(dir);
+        String epoch = queue.enable();
+        queue.enqueue(epoch, "one", "payload");
+        String withdrawal = queue.requestWithdrawal();
+        ActivityQueue restarted = new ActivityQueue(dir);
+        assertFalse(restarted.enabled());
+        assertTrue(restarted.withdrawalPending());
+        assertTrue(restarted.entries().isEmpty());
+        assertThrows(IllegalStateException.class, restarted::enable);
+        assertFalse(restarted.acknowledgeWithdrawal("stale"));
+        assertTrue(restarted.acknowledgeWithdrawal(withdrawal));
+        ActivityQueue after = new ActivityQueue(dir);
+        assertFalse(after.withdrawalPending());
+        assertNotEquals(epoch, after.enable());
+    }
     @Test public void sameBatchIdWithDifferentPayloadIsRejected() throws Exception {
         ActivityQueue queue = new ActivityQueue(Files.createTempDirectory("activity-queue"));
         String epoch = queue.enable();

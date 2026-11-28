@@ -14,7 +14,7 @@ final class ActivityUpload {
         void cancel();
     }
     enum Result { ACCEPTED, RETRY, REVOKED, BUSY }
-    private static final class Gate { Call active; boolean blocked; }
+    private static final class Gate { Call active; boolean blocked; boolean withdrawing; }
     private static final Map<Path, Gate> GATES = new ConcurrentHashMap<>();
     private final ActivityQueue queue;
     private final Gate gate;
@@ -53,6 +53,7 @@ final class ActivityUpload {
     }
     String enable() throws IOException {
         synchronized (gate) {
+            if (gate.withdrawing) throw new IllegalStateException("withdrawal in progress");
             String epoch = queue.enable();
             gate.blocked = false;
             return epoch;
@@ -70,6 +71,35 @@ final class ActivityUpload {
         }
     }
 
+    String withdraw() throws IOException {
+        synchronized (gate) {
+            gate.blocked = true;
+            String request;
+            try {
+                if (gate.active != null) gate.active.cancel();
+            } finally {
+                request = queue.requestWithdrawal();
+            }
+            return request;
+        }
+    }
+    boolean beginWithdrawal(String id) throws IOException {
+        synchronized (gate) {
+            if (gate.withdrawing || id.isEmpty() || !id.equals(queue.withdrawalId())) return false;
+            gate.withdrawing = true;
+            return true;
+        }
+    }
+
+    boolean finishWithdrawal(String id, boolean accepted) throws IOException {
+        synchronized (gate) {
+            try {
+                return accepted && queue.acknowledgeWithdrawal(id);
+            } finally {
+                gate.withdrawing = false;
+            }
+        }
+    }
     private boolean contains(ActivityQueue.Entry wanted) throws IOException {
         for (ActivityQueue.Entry entry : queue.entries())
             if (entry.batchId.equals(wanted.batchId) && entry.receipt.equals(wanted.receipt) && entry.payload.equals(wanted.payload)) return true;
