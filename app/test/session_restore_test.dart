@@ -21,7 +21,37 @@ class MemorySessionStore implements SessionStore {
   }
 }
 
+class FailingSessionStore implements SessionStore {
+  @override
+  Future<String?> read() async => null;
+  @override
+  Future<void> write(String data) async => throw StateError('storage failed');
+  @override
+  Future<void> clear() async {}
+}
+
 void main() {
+  test(
+    'failed session storage does not leave a partially signed-in account',
+    () async {
+      final connection = CommunityConnection(
+        'https://example.test',
+        sessionStore: FailingSessionStore(),
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'token': 'token',
+              'user': {'id': 'parent'},
+            }),
+            200,
+          ),
+        ),
+      );
+      addTearDown(connection.dispose);
+      await expectLater(connection.signIn('test'), throwsStateError);
+      expect(connection.supportId, isNull);
+    },
+  );
   test(
     'restores a saved parent session after verifying it with the server',
     () async {

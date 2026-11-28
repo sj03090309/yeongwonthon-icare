@@ -157,12 +157,14 @@ class CommunityConnection extends ChangeNotifier {
       },
     );
     if (_closed) return;
-    _token = result['token'] as String;
-    supportId = result['user']['id'] as String;
+    final token = result['token'] as String;
+    final id = result['user']['id'] as String;
     await sessionStore?.write(
-      jsonEncode({'token': _token, 'device': _deviceKey}),
+      jsonEncode({'token': token, 'device': _deviceKey}),
     );
     if (_closed) return;
+    _token = token;
+    supportId = id;
     notifyListeners();
   }
 

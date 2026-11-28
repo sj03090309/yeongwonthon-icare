@@ -5,9 +5,52 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:icare_home/features/child/child_connection_page.dart';
 import 'package:icare_home/features/parent_home/community_connection.dart';
+import 'package:icare_home/features/parent_home/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 
+class SavedSession implements SessionStore {
+  @override
+  Future<String?> read() async => jsonEncode({'token': 'saved'});
+  @override
+  Future<void> write(String data) async {}
+  @override
+  Future<void> clear() async {}
+}
+
 void main() {
+  testWidgets('restored session can retry a failed family lookup', (
+    tester,
+  ) async {
+    var calls = 0;
+    final connection = CommunityConnection(
+      'https://example.test',
+      role: 'child',
+      sessionStore: SavedSession(),
+      client: MockClient((request) async {
+        calls++;
+        if (calls == 2) return http.Response('{}', 503);
+        return http.Response(
+          jsonEncode({
+            'id': 'child',
+            'role': 'child',
+            'family': {'id': 'family'},
+            'scopes': ['usage'],
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(connection.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: ChildConnectionPage(connection: connection)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('가족 상태 다시 확인'), findsOneWidget);
+    expect(find.text('가족 연결'), findsNothing);
+    await tester.tap(find.text('가족 상태 다시 확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('가족이 연결되었어요.'), findsOneWidget);
+  });
   testWidgets('child joins a family after reviewing the usage consent', (
     tester,
   ) async {
@@ -55,6 +98,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: ChildConnectionPage(connection: connection)),
     );
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'test');
     await tester.tap(find.text('접속'));
     await tester.pumpAndSettle();
