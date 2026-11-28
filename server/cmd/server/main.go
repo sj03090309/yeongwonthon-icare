@@ -40,19 +40,7 @@ func run() error {
 			return fmt.Errorf("ICARE_DEMO_ACCESS_CODE is required when demo mode is enabled")
 		}
 	}
-	var analyzer api.Analyzer
-	model := os.Getenv("GEMINI_MODEL")
-	key := os.Getenv("GEMINI_API_KEY")
-	if key != "" && model != "" {
-		gemini, err := api.NewGeminiAnalyzer(context.Background(), key, model)
-		if err != nil {
-			return err
-		}
-		analyzer = gemini
-	} else if key != "" || model != "" {
-		return fmt.Errorf("GEMINI_API_KEY and GEMINI_MODEL must both be set")
-	}
-	app, err := api.New(api.Config{DatabasePath: path, DemoCode: demoCode, Analyzer: analyzer, ModelName: model, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")})
+	app, err := api.New(api.Config{DatabasePath: path, DemoCode: demoCode, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")})
 	if err != nil {
 		return err
 	}
