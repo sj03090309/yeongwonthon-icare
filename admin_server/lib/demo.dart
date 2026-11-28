@@ -4,28 +4,37 @@ import 'store.dart';
 
 enum ConsoleMode { live, local, demo }
 
-void configureDataMode(Store s, ConsoleMode mode) {
-  s.transaction(() {
-    s.db.execute(
-      'CREATE TABLE IF NOT EXISTS console_mode(mode TEXT PRIMARY KEY)',
-    );
-    final modes = s.rows('SELECT mode FROM console_mode');
-    final expected = mode.name;
-    if (modes.isNotEmpty) {
-      if (modes.single['mode'] != expected)
-        throw StateError('운영·로컬·시연 모드별로 전용 DB를 지정해 주세요.');
-      return;
-    }
-    if (mode != ConsoleMode.live &&
-        s.count(
-              'SELECT (SELECT count(*) FROM users)+(SELECT count(*) FROM families)+(SELECT count(*) FROM ops_events)+(SELECT count(*) FROM moderation_reports)',
-            ) !=
-            0) {
-      throw StateError('로컬이나 시연 모드를 처음 시작할 때는 비어 있는 전용 DB가 필요합니다.');
-    }
-    s.db.execute('INSERT INTO console_mode VALUES(?)', [expected]);
-    if (mode == ConsoleMode.demo) _seed(s);
-  });
+Store openConsoleStore(String path, String schema, ConsoleMode mode) =>
+    Store(path, schema, initialize: (store) => _configureDataMode(store, mode));
+
+void configureDataMode(Store s, ConsoleMode mode) =>
+    s.transaction(() => _configureDataMode(s, mode));
+
+void _configureDataMode(Store s, ConsoleMode mode) {
+  s.db.execute(
+    'CREATE TABLE IF NOT EXISTS console_mode(mode TEXT PRIMARY KEY)',
+  );
+  final modes = s.rows('SELECT mode FROM console_mode');
+  final expected = mode.name;
+  if (modes.isNotEmpty) {
+    if (modes.single['mode'] != expected)
+      throw StateError('운영·로컬·시연 모드별로 전용 DB를 지정해 주세요.');
+    return;
+  }
+  if (mode != ConsoleMode.live &&
+      s.count(
+            '''SELECT
+        EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM families) OR
+        EXISTS(SELECT 1 FROM ops_events) OR EXISTS(SELECT 1 FROM moderation_reports) OR
+        EXISTS(SELECT 1 FROM community_items WHERE id NOT IN ('demo-conversation','demo-routine')) OR
+        EXISTS(SELECT 1 FROM admin_actions) OR EXISTS(SELECT 1 FROM admin_sessions) OR
+        EXISTS(SELECT 1 FROM admin_login_attempts) OR EXISTS(SELECT 1 FROM admin_totp_counters)''',
+          ) !=
+          0) {
+    throw StateError('로컬이나 시연 모드를 처음 시작할 때는 비어 있는 전용 DB가 필요합니다.');
+  }
+  s.db.execute('INSERT INTO console_mode VALUES(?)', [expected]);
+  if (mode == ConsoleMode.demo) _seed(s);
 }
 
 void _seed(Store s) {

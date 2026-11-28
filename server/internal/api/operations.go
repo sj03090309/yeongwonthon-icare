@@ -6,26 +6,42 @@ import (
 	"time"
 )
 
-// Only operational metadata is collected. Upload bodies and account IDs stay out of this table.
-type uploadObservation struct {
+// Only operational metadata is collected. Upload bodies and account IDs stay out of the event table.
+type operationResponse struct {
 	http.ResponseWriter
-	source, code, requestID string
-	status                  int
+	code, requestID string
+	status          int
 }
 
-func (o *uploadObservation) WriteHeader(status int) {
-	o.status = status
+func (o *operationResponse) WriteHeader(status int) {
+	if o.status == 0 {
+		o.status = status
+	}
 	o.ResponseWriter.WriteHeader(status)
 }
-func (s *Server) finishUpload(o *uploadObservation) {
-	outcome := "ok"
-	if o.status >= 400 {
-		outcome = "error"
+
+func (o *operationResponse) Write(data []byte) (int, error) {
+	if o.status == 0 {
+		o.status = http.StatusOK
 	}
-	if o.requestID == "" {
-		o.requestID, _ = randomToken()
+	return o.ResponseWriter.Write(data)
+}
+
+func operationID() string {
+	id, err := randomToken()
+	if err != nil {
+		return "unavailable"
 	}
-	if _, err := s.db.Exec("INSERT INTO ops_events(at_ms,kind,source,outcome,code,request_id) VALUES(?,'upload',?,?,?,?)", time.Now().UnixMilli(), o.source, outcome, o.code, o.requestID); err != nil {
-		log.Print("upload observation could not be stored")
+	return id
+}
+
+const insertOperation = "INSERT INTO ops_events(at_ms,kind,source,outcome,code,request_id) VALUES(?,?,?,?,?,?)"
+
+func (s *Server) recordOperation(kind, source, outcome, code, requestID string) {
+	if requestID == "" {
+		requestID = operationID()
+	}
+	if _, err := s.db.Exec(insertOperation, time.Now().UnixMilli(), kind, source, outcome, code, requestID); err != nil {
+		log.Printf("%s observation could not be stored (request_id=%s)", kind, requestID)
 	}
 }
