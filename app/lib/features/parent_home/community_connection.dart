@@ -26,6 +26,8 @@ class CommunityConnection extends ChangeNotifier {
   Future<void>? _restoration;
 
   Future<Map<String, dynamic>> get(String path) => _request(path);
+  Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body) =>
+      _request(path, body: body);
   Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
       _request(path, body: body, method: 'PUT');
 
@@ -175,6 +177,7 @@ class ParentAccount extends StatefulWidget {
 class _ParentAccountState extends State<ParentAccount> {
   final code = TextEditingController();
   String? error;
+  String? inviteCode;
   bool busy = false;
   @override
   void dispose() {
@@ -194,6 +197,36 @@ class _ParentAccountState extends State<ParentAccount> {
         await widget.connection.signIn(code.text.trim());
         code.clear();
       }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> createInvite() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+      inviteCode = null;
+    });
+    try {
+      final me = await widget.connection.get('me');
+      final family = me['family'];
+      final String id;
+      if (family is Map && family['id'] is String) {
+        id = family['id'] as String;
+      } else {
+        id =
+            (await widget.connection.post('families', {}))['familyId']
+                as String;
+      }
+      final invite = await widget.connection.post(
+        'families/${Uri.encodeComponent(id)}/invites',
+        {},
+      );
+      if (mounted) setState(() => inviteCode = invite['code'] as String);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -229,6 +262,16 @@ class _ParentAccountState extends State<ParentAccount> {
             child: Text(busy ? '연결 중…' : '로그인'),
           ),
         ] else ...[
+          FilledButton(
+            onPressed: busy ? null : createInvite,
+            child: Text(busy ? '연결 코드 준비 중…' : '가족 연결 코드 만들기'),
+          ),
+          if (inviteCode != null) ...[
+            const Text('자녀 기기에서 입력해 주세요. 코드는 한 번 사용하며 10분 동안 유효해요.'),
+            SelectableText(inviteCode!),
+          ],
+          if (error != null) Text(error!),
+          const SizedBox(height: 16),
           Text('지원용 계정 ID', style: lettering(19, weight: FontWeight.w700)),
           const SizedBox(height: 8),
           SelectableText(id),
