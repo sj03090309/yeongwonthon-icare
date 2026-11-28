@@ -39,10 +39,12 @@ class CommunityConnection extends ChangeNotifier {
   Future<Map<String, dynamic>> joinFamily(
     String code, {
     required bool usageConsent,
+    String displayName = '',
   }) => post('families/join', {
     'code': code,
     'consentVersion': 'v1',
     'scopes': usageConsent ? ['usage'] : <String>[],
+    if (displayName.isNotEmpty) 'displayName': displayName,
   });
 
   Future<void> restore() => _restoration ??= _restore();

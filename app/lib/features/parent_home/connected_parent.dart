@@ -74,7 +74,9 @@ class ConnectedParent extends StatelessWidget {
                   for (var i = 0; i < data.children.length; i++)
                     DropdownMenuItem(
                       value: data.children[i],
-                      child: Text('자녀 ${i + 1}'),
+                      child: Text(
+                        data.childNames[data.children[i]] ?? '자녀 ${i + 1}',
+                      ),
                     ),
                 ],
                 onChanged: (id) {

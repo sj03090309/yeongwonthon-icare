@@ -87,6 +87,7 @@ void main() {
           );
         }
         expect(jsonDecode(request.body)['scopes'], ['usage']);
+        expect(jsonDecode(request.body)['displayName'], '하린');
         joined = true;
         return http.Response(
           jsonEncode({'familyId': 'family', 'membershipStatus': 'active'}),
@@ -103,6 +104,7 @@ void main() {
     await tester.tap(find.text('접속'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'ABC123');
+    await tester.enterText(find.byType(TextField).last, '하린');
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, '가족 연결'))

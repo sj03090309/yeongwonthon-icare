@@ -14,6 +14,7 @@ class ParentData extends ChangeNotifier {
   final String source;
   final DateTime Function() _clock;
   List<String> children = [];
+  Map<String, String> childNames = {};
   String? childId;
   Map<String, dynamic>? report;
   List<Map<String, dynamic>> usage = [];
@@ -36,9 +37,14 @@ class ParentData extends ChangeNotifier {
     try {
       final me = await connection.get('me');
       if (me['role'] != 'parent') throw StateError('부모 계정이 필요해요.');
-      final found = (me['children'] as List)
-          .map((child) => (child as Map<String, dynamic>)['id'] as String)
-          .toList();
+      final entries = (me['children'] as List).cast<Map<String, dynamic>>();
+      final found = entries.map((child) => child['id'] as String).toList();
+      final names = <String, String>{
+        for (final child in entries)
+          if (child['displayName'] is String &&
+              (child['displayName'] as String).isNotEmpty)
+            child['id'] as String: child['displayName'] as String,
+      };
       final chosen = found.contains(selectedChild ?? childId)
           ? selectedChild ?? childId
           : found.isEmpty
@@ -83,6 +89,7 @@ class ParentData extends ChangeNotifier {
       }
       if (_disposed || generation != _generation) return;
       children = found;
+      childNames = names;
       childId = chosen;
       report = nextReport;
       usage = nextUsage;
@@ -128,6 +135,7 @@ class ParentData extends ChangeNotifier {
   void clear() {
     _generation++;
     children = [];
+    childNames = {};
     childId = null;
     report = null;
     usage = [];

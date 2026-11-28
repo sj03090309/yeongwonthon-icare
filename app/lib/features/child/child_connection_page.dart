@@ -18,6 +18,7 @@ class ChildConnectionPage extends StatefulWidget {
 class _ChildConnectionPageState extends State<ChildConnectionPage> {
   final accessCode = TextEditingController();
   final inviteCode = TextEditingController();
+  final displayName = TextEditingController();
   bool busy = false;
   bool consent = false;
   bool joined = false;
@@ -68,6 +69,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
   void dispose() {
     accessCode.dispose();
     inviteCode.dispose();
+    displayName.dispose();
     if (widget.disposeConnection) widget.connection.dispose();
     super.dispose();
   }
@@ -109,6 +111,11 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
             controller: inviteCode,
             decoration: const InputDecoration(labelText: '가족 연결 코드'),
           ),
+          TextField(
+            controller: displayName,
+            maxLength: 30,
+            decoration: const InputDecoration(labelText: '가족에게 보여 줄 이름 (선택)'),
+          ),
           CheckboxListTile(
             value: consent,
             onChanged: busy
@@ -124,6 +131,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
                     await widget.connection.joinFamily(
                       inviteCode.text.trim(),
                       usageConsent: consent,
+                      displayName: displayName.text.trim(),
                     );
                     joined = true;
                     inviteCode.clear();

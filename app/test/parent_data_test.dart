@@ -23,7 +23,7 @@ void main() {
             '/v1/me' => {
               'role': 'parent',
               'children': [
-                {'id': 'child'},
+                {'id': 'child', 'displayName': '하린'},
               ],
             },
             '/v1/children/child/reports/latest' => {
@@ -53,7 +53,7 @@ void main() {
             },
             _ => throw StateError('unexpected path ${request.url}'),
           };
-          return http.Response(jsonEncode(payload), 200);
+          return http.Response.bytes(utf8.encode(jsonEncode(payload)), 200);
         }),
       );
       addTearDown(connection.dispose);
@@ -62,6 +62,7 @@ void main() {
       addTearDown(data.dispose);
       await data.refresh();
       expect(data.childId, 'child');
+      expect(data.childNames['child'], '하린');
       expect(data.report?['status'], 'ready');
       expect(data.usage.single['durationMs'], 60000);
       expect(requests.last.queryParameters, {
