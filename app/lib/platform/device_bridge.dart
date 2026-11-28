@@ -49,6 +49,11 @@ class DeviceBridge {
     {'enabled': false, 'pendingBatches': 0, 'lastError': 'UNSUPPORTED'},
   );
 
+  Future<Map<String, dynamic>> getCollectionPeriods() => _invoke(
+    'getCollectionPeriods',
+    {'status': 'unsupported', 'periods': <dynamic>[]},
+  );
+
   Future<Map<String, dynamic>> queryDailyUsage({
     required int fromUtcMs,
     required int toUtcMs,
