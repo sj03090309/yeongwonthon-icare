@@ -447,6 +447,8 @@ class _ParentAccountState extends State<ParentAccount> {
   final code = TextEditingController();
   String? error;
   bool busy = false;
+  bool get _isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   @override
   void dispose() {
     code.dispose();
@@ -465,6 +467,9 @@ class _ParentAccountState extends State<ParentAccount> {
       final expiry = DateTime.parse(result['expiresAt'] as String).toLocal();
       final time =
           '${expiry.hour.toString().padLeft(2, '0')}:${expiry.minute.toString().padLeft(2, '0')}';
+      final instructions = _isIOS
+          ? '자녀의 Android 기기에서 이 코드를 입력하세요.'
+          : '자녀 기기에서 이 코드를 입력하세요.';
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -473,7 +478,7 @@ class _ParentAccountState extends State<ParentAccount> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('자녀 기기에서 이 코드를 입력하세요. $time까지 사용할 수 있어요.'),
+              Text('$instructions $time까지 사용할 수 있어요.'),
               const SizedBox(height: 12),
               SelectableText(result['code'] as String),
             ],
@@ -526,7 +531,7 @@ class _ParentAccountState extends State<ParentAccount> {
       children: [
         Text('내 정보', style: lettering(28, weight: FontWeight.w800)),
         const SizedBox(height: 18),
-        if (widget.openChild != null)
+        if (!_isIOS && widget.openChild != null)
           OutlinedButton(
             onPressed: widget.openChild,
             child: const Text('자녀 기기 연결'),
@@ -559,6 +564,14 @@ class _ParentAccountState extends State<ParentAccount> {
               label: const Text('자녀 연결 코드 발급'),
             ),
           ),
+          if (_isIOS)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '자녀의 Android 기기에서 가족을 연결하고 앱 이용 기록을 공유할 수 있어요.',
+                style: lettering(14, color: Palette.muted),
+              ),
+            ),
           if (error != null) Text(error!),
           if (widget.connection.billing case final billing?) ...[
             const SizedBox(height: 16),
