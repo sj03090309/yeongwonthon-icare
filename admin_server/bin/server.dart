@@ -118,7 +118,7 @@ Future<void> main(List<String> args) async {
       host,
       int.parse(env['ICARE_ADMIN_PORT'] ?? '8811'),
     );
-    print('아이케어 관리자 웹  http://$host:${server.port}${demo ? '/?demo=1' : ''}');
+    print('아이케어 관리자 웹  http://$host:${server.port}/');
     final stop = Completer<void>();
     final signals = [
       ProcessSignal.sigint.watch().listen((_) {

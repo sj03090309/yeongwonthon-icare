@@ -298,4 +298,26 @@ void main() {
     expect(store.count('SELECT count(*) FROM users'), prev);
     expect(() => configureDataMode(store, false), throwsStateError);
   });
+  test('첫 검토 대상과 미처리 목록은 같은 접수 순서를 사용한다', () {
+    configureDataMode(store, true);
+    List<String> ids(Json result, String key) =>
+        (result[key] as List).map((r) => r['id'] as String).toList();
+    final queue = ids(store.overview(7, 'synthetic'), 'reviewQueue');
+    final pending = ids(store.cases('pending', '', 0), 'items');
+    expect(queue, pending.take(4).toList());
+    expect(
+      store.caseDetail(queue.first)['createdAt'],
+      store.overview(7, 'live')['oldestPending'],
+    );
+    for (final id in pending) {
+      store.decide(id, 'kept', '검토 완료', '시연 운영자');
+      final next = ids(store.overview(7, 'synthetic'), 'reviewQueue');
+      expect(next, isNot(contains(id)));
+      expect(
+        next,
+        ids(store.cases('pending', '', 0), 'items').take(4).toList(),
+      );
+    }
+    expect(store.overview(7, 'synthetic')['oldestPending'], isNull);
+  });
 }

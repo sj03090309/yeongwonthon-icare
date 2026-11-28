@@ -136,6 +136,7 @@ class _WorklistState extends State<Worklist> {
 
   void applyFilter() {
     offset = 0;
+    if (!widget.active) return;
     widget.select(null);
     fetchList();
   }
@@ -153,6 +154,7 @@ class _WorklistState extends State<Worklist> {
       context: context,
       builder: (_) => ReasonDialog(
         name: name,
+        target: members ? shortId(d['id']) : d['postTitle'],
         description: switch (action) {
           'suspended' => '기존 Android 로그인 세션이 만료됩니다.',
           'active' => '새 로그인부터 일반 이용이 가능합니다.',
@@ -192,20 +194,178 @@ class _WorklistState extends State<Worklist> {
     }
   }
 
+  Future<void> nextPending() async {
+    final previous = widget.selection;
+    try {
+      final queue = await widget.api.call(
+        'moderation',
+        query: {'status': 'pending', 'offset': '0'},
+      );
+      if (!mounted || !widget.active || widget.selection != previous) return;
+      final rows = records(queue['items']);
+      setState(() {
+        status = 'pending';
+        kind = '';
+        offset = 0;
+        list = queue;
+        listError = null;
+        queryVersion++;
+        busy = false;
+      });
+      widget.select(rows.firstOrNull?['id']);
+      if (rows.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('대기 중인 신고를 모두 확인했습니다.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  void resetFilters() {
+    debounce?.cancel();
+    search.clear();
+    q = '';
+    kind = '';
+    status = members ? '' : 'pending';
+    applyFilter();
+  }
+
+  Widget _filters(BoxConstraints box) {
+    final states = members
+        ? const {'': '전체', 'active': '정상', 'suspended': '일시정지'}
+        : const {'pending': '미처리', 'hidden': '숨김', 'kept': '게시 유지', '': '전체'};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              for (final item in states.entries)
+                Semantics(
+                  selected: status == item.key,
+                  button: true,
+                  child: Material(
+                    color: status == item.key ? pine : paper,
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        if (status != item.key) {
+                          status = item.key;
+                          applyFilter();
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          item.value,
+                          style: font(
+                            13,
+                            c: status == item.key ? white : muted,
+                            w: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Wrap(
+            spacing: 8,
+            runSpacing: 7,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (members)
+                SizedBox(
+                  width: (box.maxWidth - 36).clamp(0.0, 280.0),
+                  child: TextField(
+                    controller: search,
+                    style: font(13),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: '지원용 계정 ID 검색',
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: const BorderSide(color: line),
+                      ),
+                    ),
+                    onChanged: (value) {
+                      debounce?.cancel();
+                      debounce = Timer(const Duration(milliseconds: 230), () {
+                        q = value.trim();
+                        applyFilter();
+                      });
+                    },
+                    onSubmitted: (value) {
+                      debounce?.cancel();
+                      q = value.trim();
+                      applyFilter();
+                    },
+                  ),
+                ),
+              Pick(
+                kind,
+                members
+                    ? const {'': '모든 역할', 'parent': '보호자', 'child': '자녀'}
+                    : const {'': '모든 유형', 'post': '게시글', 'comment': '댓글'},
+                (value) {
+                  kind = value;
+                  applyFilter();
+                },
+                icon: Icons.tune_rounded,
+                hint: members ? '역할 필터' : '콘텐츠 유형 필터',
+              ),
+              if (!members)
+                Text(
+                  status == 'pending' ? '오래된 접수순' : '최근 접수순',
+                  style: font(12, c: muted),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (ctx, box) {
-      final pad = box.maxWidth < 650 ? 17.0 : 32.0,
-          width = box.maxWidth - pad * 2;
-      final wide = width >= 920, selected = widget.selection != null;
+    builder: (context, box) {
+      final compact = box.maxWidth < 760,
+          wide = box.maxWidth >= 990,
+          selected = widget.selection != null,
+          detailOnly = selected && !wide;
       return ListView(
-        padding: EdgeInsets.fromLTRB(pad, 27, pad, 32),
+        key: PageStorageKey(
+          detailOnly
+              ? '$endpoint-detail-${widget.selection}'
+              : '$endpoint-list',
+        ),
+        padding: EdgeInsets.fromLTRB(
+          compact ? 16 : 36,
+          compact ? 23 : 30,
+          compact ? 16 : 36,
+          35,
+        ),
         children: [
           PageTitle(
             members ? '회원 관리' : '신고 처리',
             members
-                ? '지원용 계정 ID로 회원을 찾고 계정 상태를 관리하세요.'
-                : '커뮤니티 신고의 사유와 원문을 확인하고 조치를 기록하세요.',
+                ? '지원용 ID로 회원의 계정 상태와 조치 이력을 확인합니다.'
+                : '커뮤니티 글과 댓글의 신고를 접수 순서대로 검토합니다.',
             controls: Act(
               '새로고침',
               icon: Icons.refresh,
@@ -217,105 +377,25 @@ class _WorklistState extends State<Worklist> {
                     },
             ),
           ),
-          const SizedBox(height: 22),
-          if (members || !selected || wide)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (members)
-                    SizedBox(
-                      width: width < 370 ? width : 245,
-                      child: TextField(
-                        controller: search,
-                        style: font(13),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          filled: true,
-                          fillColor: white,
-                          hintText: '지원용 계정 ID 검색',
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(9),
-                            borderSide: const BorderSide(color: line),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(9),
-                            borderSide: const BorderSide(color: line),
-                          ),
-                        ),
-                        onChanged: (s) {
-                          debounce?.cancel();
-                          debounce = Timer(
-                            const Duration(milliseconds: 230),
-                            () {
-                              q = s.trim();
-                              applyFilter();
-                            },
-                          );
-                        },
-                        onSubmitted: (s) {
-                          debounce?.cancel();
-                          q = s.trim();
-                          applyFilter();
-                        },
-                      ),
-                    ),
-                  Pick(
-                    status,
-                    members
-                        ? const {
-                            '': '모든 상태',
-                            'active': '정상',
-                            'suspended': '일시정지',
-                          }
-                        : const {
-                            'pending': '미처리',
-                            '': '모든 상태',
-                            'hidden': '숨김',
-                            'kept': '게시 유지',
-                          },
-                    (x) {
-                      status = x;
-                      applyFilter();
-                    },
-                    icon: Icons.tune,
-                    hint: '상태 필터',
-                  ),
-                  Pick(
-                    kind,
-                    members
-                        ? const {'': '모든 역할', 'parent': '보호자', 'child': '자녀'}
-                        : const {'': '모든 유형', 'post': '게시글', 'comment': '댓글'},
-                    (x) {
-                      kind = x;
-                      applyFilter();
-                    },
-                    hint: members ? '역할 필터' : '콘텐츠 유형 필터',
-                  ),
-                ],
-              ),
-            ),
-          if (wide && selected)
+          const SizedBox(height: 20),
+          if (detailOnly)
+            _details()
+          else if (selected)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _list()),
-                const SizedBox(width: 14),
-                SizedBox(width: 345, child: _details()),
+                Expanded(flex: 6, child: _list()),
+                const SizedBox(width: 16),
+                Expanded(flex: 4, child: _details()),
               ],
             )
-          else if (selected)
-            _details()
           else
             _list(),
         ],
       );
     },
   );
+
   Widget _list() {
     final items = list == null ? <Json>[] : records(list!['items']);
     final total = list?['total'] as int? ?? 0;
@@ -340,6 +420,7 @@ class _WorklistState extends State<Worklist> {
                   ],
                 ),
               ),
+              _filters(box),
               if (busy)
                 const LinearProgressIndicator(
                   minHeight: 2,
@@ -385,7 +466,21 @@ class _WorklistState extends State<Worklist> {
               else if (list == null)
                 waiting()
               else if (items.isEmpty)
-                const Center(child: MessageBox('조건에 맞는 항목이 없습니다.'))
+                Center(
+                  child: Column(
+                    children: [
+                      MessageBox(
+                        !members && status == 'pending' && kind.isEmpty
+                            ? '대기 중인 신고가 없습니다.'
+                            : '조건에 맞는 항목이 없습니다.',
+                      ),
+                      if (kind.isNotEmpty ||
+                          q.isNotEmpty ||
+                          (members ? status.isNotEmpty : status != 'pending'))
+                        TextAction('필터 초기화', resetFilters, icon: Icons.refresh),
+                    ],
+                  ),
+                )
               else
                 for (final row in items)
                   Semantics(
@@ -447,7 +542,7 @@ class _WorklistState extends State<Worklist> {
                                           ),
                                           Text(
                                             members
-                                                ? '${roleNames[row['role']]} · ${dayText(row['createdAt'])} 가입'
+                                                ? '${roomy ? '' : '${roleNames[row['role']]} · '}${dayText(row['createdAt'])} 가입'
                                                 : '${row['kind'] == 'post' ? '게시글' : '댓글'} · ${categoryName(row['category'])}',
                                             style: font(11, c: muted),
                                             maxLines: 1,
@@ -540,10 +635,10 @@ class _WorklistState extends State<Worklist> {
         children: [
           BlockTitle(
             members ? '회원 상세' : '신고 상세',
-            action: IconButton(
-              tooltip: '목록으로',
-              icon: const Icon(Icons.close, size: 19),
-              onPressed: () => widget.select(null),
+            action: TextAction(
+              '목록으로',
+              () => widget.select(null),
+              icon: Icons.arrow_back_rounded,
             ),
           ),
           if (detailBusy)
@@ -636,6 +731,15 @@ class _WorklistState extends State<Worklist> {
                   ],
                 ),
             ],
+            if (!members && d['status'] != 'pending') ...[
+              const SizedBox(height: 14),
+              Act(
+                '다음 미처리 신고',
+                icon: Icons.arrow_forward_rounded,
+                filled: true,
+                onTap: nextPending,
+              ),
+            ],
             const Divider(height: 32, color: line),
             Text('처리 이력', style: font(15, w: FontWeight.w800)),
             const SizedBox(height: 9),
@@ -676,11 +780,12 @@ class _WorklistState extends State<Worklist> {
 }
 
 class ReasonDialog extends StatefulWidget {
-  final String name, description;
+  final String name, description, target;
   final bool risk;
   const ReasonDialog({
     super.key,
     required this.name,
+    required this.target,
     required this.description,
     required this.risk,
   });
@@ -701,6 +806,8 @@ class _ReasonDialogState extends State<ReasonDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(widget.target, style: font(16, w: FontWeight.w700)),
+          const SizedBox(height: 6),
           Text(widget.description, style: font(14, c: muted)),
           const SizedBox(height: 17),
           TextField(

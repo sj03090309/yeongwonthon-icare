@@ -1,19 +1,22 @@
+
 import 'package:material_ui/material_ui.dart';
 
-const paper = Color(0xfff5f7f4),
+const paper = Color(0xfff6f7f2),
     white = Color(0xffffffff),
-    ink = Color(0xff20362b),
-    muted = Color(0xff586b60),
-    line = Color(0xffdce4dd);
-const pine = Color(0xff255840),
-    green = Color(0xff397458),
-    mint = Color(0xffe5f0e7),
-    butter = Color(0xfff9edca),
-    gold = Color(0xff916620);
-const clay = Color(0xff954b3d),
-    blush = Color(0xfffaeae5),
+    ink = Color(0xff213529),
+    muted = Color(0xff58675b),
+    line = Color(0xffdbe2d7);
+const pine = Color(0xff214a37),
+    green = Color(0xff397657),
+    mint = Color(0xffe7eee4),
+    butter = Color(0xfffbebd4),
+    gold = Color(0xff824d22);
+const clay = Color(0xff994833),
+    blush = Color(0xfff9e6de),
     blue = Color(0xff42687b),
     sky = Color(0xffe6eff3);
+const leaf = Color(0xffe6efb7), amber = Color(0xffb17835);
+
 TextStyle font(
   double size, {
   FontWeight w = FontWeight.w500,
@@ -21,6 +24,7 @@ TextStyle font(
   double h = 1.4,
 }) => TextStyle(
   fontFamily: 'NotoSansKR',
+  fontFeatures: const [FontFeature.tabularFigures()],
   fontSize: size,
   height: h,
   fontWeight: w,
@@ -102,7 +106,7 @@ class Panel extends StatelessWidget {
     decoration: BoxDecoration(
       color: color,
       border: Border.all(color: line),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
     ),
     child: child,
   );
@@ -200,7 +204,7 @@ class Act extends StatelessWidget {
         foregroundColor: fg,
         disabledBackgroundColor: line,
         side: BorderSide(color: filled ? (color ?? pine) : line),
-        minimumSize: const Size(0, 40),
+        minimumSize: const Size(0, 44),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       ),
@@ -294,7 +298,7 @@ class PageTitle extends StatelessWidget {
       final headings = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: font(31, w: FontWeight.w800, h: 1.26)),
+          Text(title, style: font(35, w: FontWeight.w800, h: 1.22)),
           const SizedBox(height: 7),
           Text(sub, style: font(13, c: muted)),
         ],
@@ -314,6 +318,38 @@ class PageTitle extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+class TextAction extends StatelessWidget {
+  const TextAction(
+    this.label,
+    this.onTap, {
+    super.key,
+    this.icon = Icons.arrow_forward_rounded,
+  });
+  final String label;
+  final VoidCallback onTap;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onTap,
+    style: TextButton.styleFrom(
+      foregroundColor: pine,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 40),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: font(12.5, w: FontWeight.w700, c: pine),
+        ),
+        const SizedBox(width: 5),
+        Icon(icon, size: 16),
+      ],
+    ),
   );
 }
 

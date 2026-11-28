@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
 import 'api.dart';
 import 'brand_art.dart';
@@ -140,7 +139,7 @@ class SessionGate extends StatefulWidget {
 class _SessionGateState extends State<SessionGate> {
   late final SemanticsHandle accessibility;
   final api = ConsoleApi();
-  bool booting = true, demo = false, totp = false;
+  bool booting = true, demo = false, totp = false, ready = false;
   String? operator, problem;
   @override
   void initState() {
@@ -171,24 +170,15 @@ class _SessionGateState extends State<SessionGate> {
       problem = null;
     });
     try {
-      var s = await api.call('session');
+      final s = await api.openWorkspace();
       demo = s['demo'] == true;
       totp = s['totp'] == true;
-      if (Uri.base.queryParameters['demo'] == '1' && demo) {
-        web.window.history.replaceState(
-          web.window.history.state,
-          '',
-          Uri.base
-              .replace(queryParameters: {}, fragment: Uri.base.fragment)
-              .toString()
-              .replaceFirst('?#', '#')
-              .replaceFirst(RegExp(r'\?$'), ''),
-        );
-        if (s['authenticated'] != true) {
-          s = await api.call('demo-session', method: 'POST', body: {});
-        }
+      if (mounted) {
+        setState(() {
+          operator = s['operator'];
+          ready = true;
+        });
       }
-      if (mounted) setState(() => operator = s['operator']);
     } catch (e) {
       if (mounted) setState(() => problem = e.toString());
     } finally {
@@ -217,13 +207,18 @@ class _SessionGateState extends State<SessionGate> {
   @override
   Widget build(BuildContext context) {
     if (booting) return Scaffold(body: Center(child: waiting()));
+    if (!ready || (demo && operator == null)) {
+      return Scaffold(
+        body: Center(
+          child: MessageBox(problem ?? '콘솔을 여는 중입니다.', retry: start),
+        ),
+      );
+    }
     if (operator == null) {
       return Login(
         api: api,
-        demo: demo,
         totp: totp,
         message: problem,
-        recheck: start,
         onSigned: (s) => setState(() {
           operator = s;
           problem = null;
@@ -235,27 +230,23 @@ class _SessionGateState extends State<SessionGate> {
       navigate: widget.navigate,
       api: api,
       demo: demo,
-      operator: operator!,
-      logout: signout,
+      logout: demo ? null : signout,
     );
   }
 }
 
 class Login extends StatefulWidget {
-  final ConsoleApi api;
-  final bool demo, totp;
-  final String? message;
-  final VoidCallback recheck;
-  final ValueChanged<String> onSigned;
   const Login({
     super.key,
     required this.api,
-    required this.demo,
     required this.totp,
     required this.message,
-    required this.recheck,
     required this.onSigned,
   });
+  final ConsoleApi api;
+  final bool totp;
+  final String? message;
+  final ValueChanged<String> onSigned;
   @override
   State<Login> createState() => _LoginState();
 }
@@ -264,7 +255,7 @@ class _LoginState extends State<Login> {
   final user = TextEditingController(),
       password = TextEditingController(),
       otp = TextEditingController();
-  bool busy = false, visible = false;
+  bool busy = false;
   String? error;
   @override
   void dispose() {
@@ -274,25 +265,23 @@ class _LoginState extends State<Login> {
     super.dispose();
   }
 
-  Future<void> signin(bool demo) async {
+  Future<void> signIn() async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final s = await widget.api.call(
-        demo ? 'demo-session' : 'login',
+      final session = await widget.api.call(
+        'login',
         method: 'POST',
-        body: demo
-            ? {}
-            : {
-                'username': user.text.trim(),
-                'password': password.text,
-                'otp': otp.text.trim(),
-              },
+        body: {
+          'username': user.text.trim(),
+          'password': password.text,
+          'otp': otp.text.trim(),
+        },
       );
-      if (mounted) widget.onSigned(s['operator'] as String);
+      if (mounted) widget.onSigned(session['operator'] as String);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -307,149 +296,55 @@ class _LoginState extends State<Login> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 870),
-            child: LayoutBuilder(
-              builder: (c, b) {
-                final form = Padding(
-                  padding: EdgeInsets.all(b.maxWidth > 700 ? 34 : 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          const IcareMark(size: 35),
-                          const SizedBox(width: 10),
-                          Text('아이케어', style: font(20, w: FontWeight.w800)),
-                        ],
-                      ),
-                      const SizedBox(height: 27),
-                      Text('관리자 로그인', style: font(26, w: FontWeight.w800)),
-                      const SizedBox(height: 8),
-                      Text('발급받은 운영자 계정으로 접속하세요.', style: font(13, c: muted)),
-                      const SizedBox(height: 22),
-                      TextField(
-                        controller: user,
-                        autofillHints: const [AutofillHints.username],
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(labelText: '운영자 ID'),
-                      ),
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Panel(
+              child: AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: IcareMark(size: 38),
+                    ),
+                    const SizedBox(height: 22),
+                    Text('운영자 로그인', style: font(26, w: FontWeight.w800)),
+                    const SizedBox(height: 18),
+                    TextField(
+                      controller: user,
+                      autofillHints: const [AutofillHints.username],
+                      decoration: const InputDecoration(labelText: '운영자 ID'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      autofillHints: const [AutofillHints.password],
+                      decoration: const InputDecoration(labelText: '비밀번호'),
+                      onSubmitted: (_) {
+                        if (!widget.totp) signIn();
+                      },
+                    ),
+                    if (widget.totp) ...[
                       const SizedBox(height: 12),
                       TextField(
-                        controller: password,
-                        obscureText: !visible,
-                        autofillHints: const [AutofillHints.password],
-                        onSubmitted: (_) {
-                          if (!widget.totp) signin(false);
-                        },
-                        decoration: InputDecoration(
-                          labelText: '비밀번호',
-                          suffixIcon: IconButton(
-                            tooltip: visible ? '비밀번호 숨기기' : '비밀번호 표시',
-                            onPressed: () => setState(() => visible = !visible),
-                            icon: Icon(
-                              visible
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              size: 18,
-                            ),
-                          ),
+                        controller: otp,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: '인증 앱 6자리 코드',
                         ),
+                        onSubmitted: (_) => signIn(),
                       ),
-                      if (widget.totp) ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: otp,
-                          keyboardType: TextInputType.number,
-                          onSubmitted: (_) => signin(false),
-                          decoration: const InputDecoration(
-                            labelText: '인증 앱 6자리 코드',
-                          ),
-                        ),
-                      ],
-                      if (error != null || widget.message != null) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          error ?? widget.message!,
-                          style: font(13, c: clay),
-                        ),
-                        if (widget.message != null)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Act('연결 다시 확인', onTap: widget.recheck),
-                          ),
-                      ],
-                      const SizedBox(height: 20),
-                      Act(
-                        '로그인',
-                        filled: true,
-                        icon: Icons.login,
-                        onTap: busy ? null : () => signin(false),
-                      ),
-                      if (widget.demo) ...[
-                        const SizedBox(height: 9),
-                        Act(
-                          '합성 데이터로 둘러보기',
-                          icon: Icons.preview_outlined,
-                          onTap: busy ? null : () => signin(true),
-                        ),
-                      ],
                     ],
-                  ),
-                );
-                return Container(
-                  decoration: BoxDecoration(
-                    color: white,
-                    borderRadius: BorderRadius.circular(21),
-                    border: Border.all(color: line),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: b.maxWidth < 700
-                      ? form
-                      : IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: Container(
-                                  color: pine,
-                                  padding: const EdgeInsets.all(32),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '아이케어 운영 콘솔',
-                                        style: font(
-                                          26,
-                                          c: white,
-                                          w: FontWeight.w800,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        '회원 상태와 커뮤니티 신고를 확인하세요.',
-                                        style: font(
-                                          14,
-                                          c: const Color(0xffdeebdf),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 24),
-                                      const SizedBox(
-                                        height: 160,
-                                        child: Center(child: QueueArt()),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Expanded(child: form),
-                            ],
-                          ),
-                        ),
-                );
-              },
+                    if (error ?? widget.message case final message?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(message, style: font(13, c: clay)),
+                      ),
+                    const SizedBox(height: 18),
+                    Act('로그인', filled: true, onTap: busy ? null : signIn),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -471,15 +366,13 @@ class Workspace extends StatefulWidget {
   final void Function(int, [String?]) navigate;
   final ConsoleApi api;
   final bool demo;
-  final String operator;
-  final VoidCallback logout;
+  final VoidCallback? logout;
   const Workspace({
     super.key,
     required this.location,
     required this.navigate,
     required this.api,
     required this.demo,
-    required this.operator,
     required this.logout,
   });
   @override
@@ -487,7 +380,6 @@ class Workspace extends StatefulWidget {
 }
 
 class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
-  final scaffold = GlobalKey<ScaffoldState>();
   int version = 0, pendingQueue = 0, refresh = 0;
   late final Timer refreshTimer;
   @override
@@ -517,148 +409,123 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   String? get selected => widget.location.id;
 
   void go(int next, [String? id]) {
-    if (scaffold.currentState?.isDrawerOpen == true) {
-      Navigator.of(context).pop();
-    }
     widget.navigate(next, id);
   }
 
   void changed() => setState(() => version++);
-  Widget side({bool compact = false}) {
+  Widget navItem(int index, bool compact) {
+    final active = index == page;
     return Material(
-      color: white,
-      child: Container(
-        width: compact ? 73 : 218,
-        decoration: const BoxDecoration(
-          border: Border(right: BorderSide(color: line)),
-        ),
-        padding: EdgeInsets.fromLTRB(
-          compact ? 9 : 15,
-          27,
-          compact ? 9 : 15,
-          16,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: EdgeInsets.only(left: compact ? 6 : 8),
-              child: Row(
-                children: [
-                  const IcareMark(size: 38),
-                  if (!compact) ...[
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '아이케어',
-                          style: font(22, w: FontWeight.w800, h: 1.2),
-                        ),
-                        Text(
-                          '관리자 콘솔',
-                          style: font(10.5, c: muted, w: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
+      color: Colors.transparent,
+      child: Semantics(
+        selected: active,
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => go(index),
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 9 : 16,
+              vertical: 9,
             ),
-            const SizedBox(height: 38),
-            for (var i = 0; i < pages.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Tooltip(
-                  message: compact ? pages[i] : '',
-                  child: Material(
-                    color: page == i ? mint : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => go(i),
-                      child: Semantics(
-                        selected: page == i,
-                        button: true,
-                        label: compact ? pages[i] : null,
-                        child: Container(
-                          height: 45,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact ? 0 : 13,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: compact
-                                ? MainAxisAlignment.center
-                                : MainAxisAlignment.start,
-                            children: [
-                              Icon(
-                                icons[i],
-                                color: page == i ? pine : muted,
-                                size: 20,
-                              ),
-                              if (!compact) ...[
-                                const SizedBox(width: 11),
-                                Text(
-                                  pages[i],
-                                  style: font(
-                                    14,
-                                    c: page == i ? pine : muted,
-                                    w: page == i
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+            decoration: BoxDecoration(
+              color: active ? pine : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icons[index], size: 17, color: active ? white : muted),
+                const SizedBox(width: 7),
+                Text(
+                  pages[index],
+                  style: font(
+                    13,
+                    w: active ? FontWeight.w700 : FontWeight.w600,
+                    c: active ? white : muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget header(bool compact) {
+    final nav = Row(
+      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        for (var i = 0; i < pages.length; i++)
+          if (compact)
+            Expanded(child: navItem(i, true))
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: navItem(i, false),
+            ),
+      ],
+    );
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: white,
+        border: Border(bottom: BorderSide(color: line)),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1328),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 15 : 36),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: compact ? 51 : 69,
+                  child: Row(
+                    children: [
+                      const IcareMark(size: 33),
+                      const SizedBox(width: 10),
+                      Text('아이케어', style: font(20, w: FontWeight.w800)),
+                      Container(
+                        height: 16,
+                        width: 1,
+                        color: line,
+                        margin: const EdgeInsets.symmetric(horizontal: 12),
                       ),
-                    ),
-                  ),
-                ),
-              ),
-            const Spacer(),
-            const Divider(color: line),
-            const SizedBox(height: 10),
-            if (compact)
-              Center(
-                child: IconButton(
-                  tooltip: '로그아웃',
-                  onPressed: widget.logout,
-                  icon: const Icon(Icons.logout, size: 19, color: muted),
-                ),
-              )
-            else
-              Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 17,
-                    backgroundColor: mint,
-                    child: Icon(Icons.person_outline, color: pine, size: 20),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.operator,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: font(12.5, w: FontWeight.w700),
+                      Text(
+                        '운영 콘솔',
+                        style: font(13, c: muted, w: FontWeight.w600),
+                      ),
+                      if (!compact) ...[const SizedBox(width: 36), nav],
+                      const Spacer(),
+                      Tag(
+                        widget.demo ? '로컬 시연' : '운영 환경',
+                        dot: true,
+                        bg: mint,
+                        fg: pine,
+                      ),
+                      if (widget.logout != null)
+                        IconButton(
+                          tooltip: '로그아웃',
+                          onPressed: widget.logout,
+                          icon: const Icon(Icons.logout, size: 18),
                         ),
-                        Text('관리자', style: font(10.5, c: muted)),
-                      ],
-                    ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: '로그아웃',
-                    onPressed: widget.logout,
-                    icon: const Icon(Icons.logout, size: 17, color: muted),
+                ),
+                if (compact)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: nav,
                   ),
-                ],
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -666,120 +533,59 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, b) {
-      final mobile = b.maxWidth < 760, compact = !mobile && b.maxWidth < 1090;
-      return Scaffold(
-        key: scaffold,
-        drawer: mobile
-            ? Drawer(width: 235, child: SafeArea(child: side()))
-            : null,
-        body: SafeArea(
-          child: Row(
-            children: [
-              if (!mobile) side(compact: compact),
-              Expanded(
-                child: Column(
-                  children: [
-                    Container(
-                      height: 58,
-                      decoration: const BoxDecoration(
-                        color: white,
-                        border: Border(bottom: BorderSide(color: line)),
+    builder: (context, box) => Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            header(box.maxWidth < 750),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1328),
+                  child: IndexedStack(
+                    index: page,
+                    children: [
+                      Overview(
+                        active: page == 0,
+                        refresh: refresh,
+                        api: widget.api,
+                        demo: widget.demo,
+                        version: version,
+                        openMembers: () => go(1),
+                        openCases: (id) {
+                          pendingQueue++;
+                          go(2, id);
+                        },
                       ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: mobile ? 13 : 30,
+                      Worklist(
+                        api: widget.api,
+                        members: true,
+                        active: page == 1,
+                        refresh: refresh,
+                        version: version,
+                        selection: page == 1 ? selected : null,
+                        select: (id) => go(1, id),
+                        changed: changed,
                       ),
-                      child: Row(
-                        children: [
-                          if (mobile) ...[
-                            IconButton(
-                              tooltip: '메뉴 열기',
-                              onPressed: () =>
-                                  scaffold.currentState?.openDrawer(),
-                              icon: const Icon(Icons.menu, size: 21),
-                            ),
-                            const SizedBox(width: 6),
-                          ] else ...[
-                            const Icon(
-                              Icons.grid_view_rounded,
-                              size: 15,
-                              color: muted,
-                            ),
-                            const SizedBox(width: 9),
-                          ],
-                          Text(
-                            mobile ? '아이케어' : '운영 콘솔',
-                            style: font(12, c: muted),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 7),
-                            child: Icon(
-                              Icons.chevron_right,
-                              size: 14,
-                              color: muted,
-                            ),
-                          ),
-                          Text(
-                            pages[page],
-                            style: font(12, w: FontWeight.w700),
-                          ),
-                          const Spacer(),
-                          Tag(
-                            widget.demo ? '시연 환경' : '운영 환경',
-                            dot: true,
-                            fg: widget.demo ? gold : green,
-                            bg: widget.demo ? butter : mint,
-                          ),
-                        ],
+                      Worklist(
+                        api: widget.api,
+                        members: false,
+                        active: page == 2,
+                        refresh: refresh,
+                        pendingQueue: pendingQueue,
+                        version: version,
+                        selection: page == 2 ? selected : null,
+                        select: (id) => go(2, id),
+                        changed: changed,
                       ),
-                    ),
-                    Expanded(
-                      child: IndexedStack(
-                        index: page,
-                        children: [
-                          Overview(
-                            active: page == 0,
-                            refresh: refresh,
-                            api: widget.api,
-                            demo: widget.demo,
-                            version: version,
-                            openMembers: () => go(1),
-                            openCases: (id) {
-                              if (id == null) pendingQueue++;
-                              go(2, id);
-                            },
-                          ),
-                          Worklist(
-                            api: widget.api,
-                            members: true,
-                            active: page == 1,
-                            refresh: refresh,
-                            version: version,
-                            selection: page == 1 ? selected : null,
-                            select: (id) => go(1, id),
-                            changed: changed,
-                          ),
-                          Worklist(
-                            api: widget.api,
-                            members: false,
-                            active: page == 2,
-                            refresh: refresh,
-                            pendingQueue: pendingQueue,
-                            version: version,
-                            selection: page == 2 ? selected : null,
-                            select: (id) => go(2, id),
-                            changed: changed,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
-    },
+      ),
+    ),
   );
 }

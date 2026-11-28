@@ -2,14 +2,18 @@
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 mode="${1:-}"
-case "$mode" in ""|--demo) ;; *) echo "사용법: $0 [--demo]" >&2; exit 2 ;; esac
+case "$mode" in
+  "") if [ -n "${ICARE_ADMIN_USER:-}${ICARE_ADMIN_PASSWORD:-}${ICARE_PUBLIC_ORIGIN:-}" ]; then mode=--live; else mode=--demo; fi ;;
+  --demo|--live) ;;
+  *) echo "사용법: $0 [--demo | --live]" >&2; exit 2 ;;
+esac
 flutter_bin="${FLUTTER_BIN:-flutter}"
 go_bin="${GO_BIN:-go}"
 dart_bin="${DART_BIN:-$(dirname "$(command -v "$flutter_bin")")/dart}"
 if [ "$mode" = "--demo" ]; then default_db="$root/build/admin-demo.sqlite3"; else default_db="$root/server/icare.sqlite3"; fi
 export ICARE_DB_PATH="${ICARE_DB_PATH:-$default_db}"
 case "$ICARE_DB_PATH" in /*) ;; *) ICARE_DB_PATH="$PWD/$ICARE_DB_PATH" ;; esac
-if [ "$mode" = "" ]; then : "${ICARE_ADMIN_USER:?운영자 계정을 지정해 주세요}" "${ICARE_ADMIN_PASSWORD:?운영자 암호를 지정해 주세요}"; fi
+if [ "$mode" = "--live" ]; then : "${ICARE_ADMIN_USER:?운영자 계정을 지정해 주세요}" "${ICARE_ADMIN_PASSWORD:?운영자 암호를 지정해 주세요}"; fi
 internal_port="${ICARE_ANDROID_PORT:-18081}"
 export ICARE_ANDROID_URL="http://127.0.0.1:$internal_port"
 mkdir -p "$root/build" "$(dirname "$ICARE_DB_PATH")"

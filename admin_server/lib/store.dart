@@ -108,6 +108,9 @@ class Store {
       """SELECT COUNT(*) AS members,COUNT(CASE WHEN role='parent' THEN 1 END) AS parents,
       COUNT(CASE WHEN role='child' THEN 1 END) AS children FROM users WHERE role IN ('parent','child')""",
     ).single;
+    final reviewQueue = rows(
+      "$_reportSelect WHERE m.status='pending' ORDER BY m.created_at,m.id LIMIT 4",
+    );
     return {
       ...accounts,
       ...last,
@@ -123,9 +126,10 @@ class Store {
       'pending': count(
         "SELECT count(*) FROM moderation_reports WHERE status='pending'",
       ),
-      'oldestPending': rows(
-        "SELECT min(created_at) AS t FROM moderation_reports WHERE status='pending'",
-      ).single['t'],
+      'oldestPending': reviewQueue.isEmpty
+          ? null
+          : reviewQueue.first['createdAt'],
+      'reviewQueue': reviewQueue,
       'attempts': attempts,
       'uploadErrors': uploadErrors,
       'reportErrors': reportErrors,
@@ -234,6 +238,7 @@ class Store {
   Json cases(String status, String kind, int offset) {
     const where = " WHERE (?='' OR m.status=?) AND (?='' OR i.kind=?)";
     final args = <Object?>[status, status, kind, kind];
+    final order = status == 'pending' ? 'ASC' : 'DESC';
     return transaction(
       () => {
         'total': count(
@@ -241,7 +246,7 @@ class Store {
           args,
         ),
         'items': rows(
-          "$_reportSelect $where ORDER BY m.created_at DESC,m.id LIMIT 15 OFFSET ?",
+          "$_reportSelect $where ORDER BY m.created_at $order,m.id LIMIT 15 OFFSET ?",
           [...args, offset],
         ),
       },
