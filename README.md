@@ -2,7 +2,7 @@
 
 부모 앱은 아이의 관심사를 먼저 보여줍니다. 관심사를 눌러 대화 질문과 근거를 확인하고, 커뮤니티에서는 게시글을 전체 화면으로 읽을 수 있습니다.
 
-[부모 앱 실행 방법](app/README.md) · [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/73b4faa6484c7921d9dca59bf2f3064c8f5872eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록) · [초기 세 시안 비교](demo/parent-home/comparison.png)
+[부모 앱 실행 방법](app/README.md) · [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/713596d0ababa4397bc9f53c5e8daa5bb41f11af/docs/02_Product_Requirements.md#부모-android-화면-결정-기록) · [초기 세 시안 비교](demo/parent-home/comparison.png)
 
 ## 관리자 웹
 

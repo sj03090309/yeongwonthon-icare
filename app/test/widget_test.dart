@@ -78,20 +78,19 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(const IcareApp());
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, -1100));
-    await tester.pumpAndSettle();
+    final game = find.text('마인크래프트');
+    final question = find.textContaining('어떤 걸 만들어 보고 싶어?');
     final bar = tester.getRect(tabWithLabel('홈'));
     expect(bar.bottom, lessThanOrEqualTo(546));
-    final evidence = find.text('추천 근거 보기');
-    expect(tester.getBottomLeft(evidence).dy, lessThan(bar.top));
-    await tester.tap(evidence);
+    await Scrollable.ensureVisible(tester.element(game));
+    await tester.pumpAndSettle();
+    await tester.tap(game);
     await tester.pump();
     expect(find.text('오늘 90분'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('종이 블록으로 만들고 싶은 집을 함께 그려 보세요.'),
-      140,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -1100));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(question).dy, lessThan(bar.top));
+    expect(question, findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
     await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
     await tester.pump();
@@ -116,6 +115,8 @@ void main() {
         .state<ScrollableState>(find.byType(Scrollable).first)
         .position
         .pixels;
+    await tester.tap(find.text('마인크래프트'));
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).first, const Offset(0, -150));
     await tester.pumpAndSettle();
     final homeOffset = offset();
@@ -128,7 +129,7 @@ void main() {
     expect(offset(), closeTo(homeOffset, 0.01));
   });
 
-  testWidgets('관심사 먼저 홈에서 추천 근거를 열고 분석에서 이용 기록을 본다', (tester) async {
+  testWidgets('질문은 홈에 한 번만 표시하고 관심사 상세와 분석에서 이용 기록을 본다', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -149,6 +150,9 @@ void main() {
 
     final game = find.text('마인크래프트');
     final video = find.text('영상 콘텐츠');
+    final question = find.textContaining('어떤 걸 만들어 보고 싶어?');
+    expect(question, findsOneWidget);
+    expect(find.text('추천 근거 보기'), findsNothing);
     final gameY = tester.getTopLeft(game).dy;
     final videoY = tester.getTopLeft(video).dy;
     final semantics = find.ancestor(
@@ -170,13 +174,19 @@ void main() {
     expect(tester.widget<Semantics>(semantics).properties.expanded, isTrue);
     expect(find.text('어제 60분'), findsOneWidget);
     expect(find.text('오늘 90분'), findsOneWidget);
-    expect(find.text('함께할 활동'), findsOneWidget);
+    expect(find.text('함께할 활동'), findsNothing);
+    expect(question, findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('오늘 건넬 질문')).dy,
+      greaterThan(tester.getBottomLeft(video).dy),
+    );
     expect(find.byType(BottomSheet), findsNothing);
 
     await tester.tap(game);
     await tester.pumpAndSettle();
     expect(find.text('어제 60분'), findsNothing);
     expect(tester.getTopLeft(video).dy, videoY);
+    expect(question, findsOneWidget);
     await tester.tap(video);
     await tester.pumpAndSettle();
     expect(find.text('오늘 30분'), findsOneWidget);
@@ -186,18 +196,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('오늘 30분'), findsNothing);
 
-    await tester.tap(find.text('추천 근거 보기'));
-    await tester.pumpAndSettle();
-    expect(find.text('어제 60분'), findsOneWidget);
-    expect(find.text('추천 근거 보기'), findsNothing);
-    expect(find.byType(BottomSheet), findsNothing);
-
     await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
     await tester.pumpAndSettle();
     expect(find.text('이틀간의 이용 기록'), findsOneWidget);
     expect(find.text('오늘 2시간'), findsNothing);
     expect(find.textContaining('평소와 비교할 기록'), findsNothing);
     expect(find.text('사용관리'), findsNothing);
+    await tester.tap(find.text('이틀간의 이용 기록'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
+    expect(find.text('함께할 활동'), findsOneWidget);
+    expect(question, findsNothing);
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('영상 콘텐츠'));
+    await tester.pumpAndSettle();
+    expect(find.text('요즘 같이 보고 싶은 영상이 있어?'), findsOneWidget);
   });
 
   testWidgets('큰 글씨로 커뮤니티 글 전체 화면에 들어가고 같은 목록으로 돌아온다', (tester) async {

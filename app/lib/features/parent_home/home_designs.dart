@@ -12,40 +12,17 @@ class HomeBody extends StatefulWidget {
 class _HomeBodyState extends State<HomeBody> {
   final _game = ExpansibleController();
   final _video = ExpansibleController();
-  final _scroll = ScrollController();
-  final _gameHeader = GlobalKey();
 
   @override
   void dispose() {
     _game.dispose();
     _video.dispose();
-    _scroll.dispose();
     super.dispose();
-  }
-
-  void _showGameEvidence() {
-    _game.expand();
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 260);
-    final header = _gameHeader.currentContext;
-    if (header != null) {
-      Scrollable.ensureVisible(
-        header,
-        duration: duration,
-        curve: Curves.easeOutCubic,
-      );
-    } else if (duration == Duration.zero) {
-      _scroll.jumpTo(0);
-    } else {
-      _scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     return ListView(
-      controller: _scroll,
       primary: false,
       padding: EdgeInsets.fromLTRB(
         20,
@@ -67,95 +44,73 @@ class _HomeBodyState extends State<HomeBody> {
           key: const PageStorageKey(Topic.game),
           topic: Topic.game,
           controller: _game,
-          headerKey: _gameHeader,
         ),
         _InterestCard(
           key: const PageStorageKey(Topic.video),
           topic: Topic.video,
           controller: _video,
         ),
-        ListenableBuilder(
-          listenable: _game,
-          builder: (context, child) =>
-              _game.isExpanded ? const SizedBox.shrink() : child!,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 14),
-            child: QuestionPanel(onOpen: _showGameEvidence),
-          ),
-        ),
+        const SizedBox(height: 14),
+        const _ConversationCard(),
       ],
     );
   }
 }
 
-class QuestionPanel extends StatelessWidget {
-  const QuestionPanel({super.key, required this.onOpen});
-  final VoidCallback onOpen;
+class _ConversationCard extends StatelessWidget {
+  const _ConversationCard();
 
   @override
-  Widget build(BuildContext context) {
-    const shape = BorderRadius.only(
-      topLeft: Radius.circular(20),
-      topRight: Radius.circular(20),
-      bottomLeft: Radius.circular(5),
-      bottomRight: Radius.circular(20),
-    );
-    return Material(
-      color: Palette.white,
-      borderRadius: shape,
-      child: InkWell(
-        borderRadius: shape,
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Palette.conversationPaper,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.chat_bubble_outline_rounded,
-                    size: 18,
-                    color: Palette.forest,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      '오늘 건넬 질문',
-                      style: lettering(15, weight: FontWeight.w700),
+              const ExcludeSemantics(
+                child: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 18,
+                  color: Palette.conversationInk,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    '오늘 건넬 질문',
+                    style: lettering(
+                      15,
+                      weight: FontWeight.w700,
+                      color: Palette.conversationInk,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              Text(
-                Topic.game.question.replaceFirst(' ', '\n'),
-                semanticsLabel: Topic.game.question,
-                style: lettering(20, weight: FontWeight.w800, height: 1.35),
-              ),
-              const SizedBox(height: 7),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      '추천 근거 보기',
-                      style: lettering(14, weight: FontWeight.w600),
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: Palette.ink,
-                  ),
-                ],
+                ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            '“${Topic.game.question.replaceFirst(' ', '\n')}”',
+            semanticsLabel: Topic.game.question,
+            style: lettering(
+              21,
+              color: Palette.conversationInk,
+              weight: FontWeight.w800,
+              height: 1.35,
+            ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class TopicLinks extends StatelessWidget {
@@ -197,12 +152,10 @@ class _InterestCard extends StatelessWidget {
     super.key,
     required this.topic,
     required this.controller,
-    this.headerKey,
   });
 
   final Topic topic;
   final ExpansibleController controller;
-  final Key? headerKey;
 
   @override
   Widget build(BuildContext context) {
@@ -231,7 +184,6 @@ class _InterestCard extends StatelessWidget {
             ),
           );
           return Semantics(
-            key: headerKey,
             container: true,
             button: true,
             expanded: controller.isExpanded,
@@ -351,30 +303,6 @@ class _InterestDetail extends StatelessWidget {
               _UsagePill(day: '오늘', minutes: topic.today),
             ],
           ),
-          const SizedBox(height: 14),
-          Text(
-            '오늘 건넬 질문',
-            style: lettering(
-              14,
-              weight: FontWeight.w700,
-              color: Palette.forest,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(topic.question, style: lettering(17, weight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: Palette.line),
-          const SizedBox(height: 9),
-          Text(
-            '함께할 활동',
-            style: lettering(
-              14,
-              weight: FontWeight.w700,
-              color: Palette.forest,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(topic.activity, style: lettering(15)),
         ],
       ),
     ),

@@ -1,10 +1,10 @@
 # 아이케어 부모 앱
 
-Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. 앱을 열면 아이의 대표 관심사와 오늘 건넬 질문을 순서대로 읽을 수 있다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/73b4faa6484c7921d9dca59bf2f3064c8f5872eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
+Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/713596d0ababa4397bc9f53c5e8daa5bb41f11af/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
 
 ## 화면 동작
 
-- **홈**에서 관심사 카드를 누르면 바로 아래에 의미 설명, 관측한 이용시간, 오늘 건넬 질문, 함께할 활동이 펼쳐진다. 카드 제목을 다시 누르면 접힌다. ‘추천 근거 보기’로 같은 마인크래프트 카드를 열어서 읽을 수도 있다.
+- **홈**에서 관심사 카드를 누르면 바로 아래에 의미 설명과 관측한 이용시간이 펼쳐진다. 카드 제목을 다시 누르면 접힌다. 마인크래프트 질문은 홈 하단의 밝은 ‘오늘 건넬 질문’ 카드 한 곳에 표시한다.
 - **분석**에서 날짜와 앱별 이용시간을 확인한다. 홈과 분석에서 ‘사용관리 · 오늘 2시간’ 요약 행을 제거했다.
 - **커뮤니티**에서 글을 누르면 독립된 전체 화면에 제목과 본문이 표시된다. 상단 뒤로가기나 Android 뒤로가기로 읽던 목록에 돌아온다. 로컬 예시 글과 API 게시글에 같은 상세 화면을 사용한다. [API 연결 방법](../admin_server/README.md)
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
