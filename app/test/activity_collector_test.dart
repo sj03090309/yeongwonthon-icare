@@ -192,4 +192,48 @@ void main() {
     );
     expect(queries, 1);
   });
+  test('clamps collection windows to the trusted server clock', () async {
+    final queries = <Map>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getCollectionPeriods') {
+            return {
+              'status': 'ok',
+              'timeZone': 'UTC',
+              'periods': [
+                {'fromUtcMs': 1767225600000, 'toUtcMs': 1767229200000},
+                {'fromUtcMs': 1767229200000, 'toUtcMs': 1767232800000},
+              ],
+            };
+          }
+          final args = call.arguments as Map;
+          queries.add(args);
+          return {
+            'status': 'ok',
+            'quality': 'partial',
+            'period': {
+              'fromUtcMs': args['fromUtcMs'],
+              'toUtcMs': args['toUtcMs'],
+              'timeZone': 'UTC',
+            },
+            'rows': [],
+          };
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await ActivityCollector(
+      DeviceBridge(android: true, channel: channel),
+      UsageBatchBuilder(publicApps: {}),
+    ).collect(
+      deviceId: 'device',
+      consentVersion: 'v1',
+      epoch: 'epoch',
+      latestUtcMs: 1767227400000,
+      enqueue: (_, _) async => EnqueueResult.queued,
+    );
+    expect(queries.length, 1);
+    expect(queries.single['toUtcMs'], 1767227400000);
+  });
 }
