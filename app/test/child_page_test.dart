@@ -170,10 +170,26 @@ void main() {
             calls.add(call.method);
             switch (call.method) {
               case 'getCapabilities':
+                return {'usageQuerySupported': true, 'usageAccess': true};
+              case 'getCollectionPeriods':
                 return {
-                  'usageQuerySupported': true,
-                  'usageAccess': true,
+                  'status': 'ok',
                   'timeZone': 'UTC',
+                  'periods': [
+                    {
+                      'fromUtcMs': DateTime.utc(
+                        2026,
+                        11,
+                        28,
+                      ).millisecondsSinceEpoch,
+                      'toUtcMs': DateTime.utc(
+                        2026,
+                        11,
+                        28,
+                        12,
+                      ).millisecondsSinceEpoch,
+                    },
+                  ],
                 };
               case 'prepareActivityUpload':
                 scope = call.arguments['scope'] as String;

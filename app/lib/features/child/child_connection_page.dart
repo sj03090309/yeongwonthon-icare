@@ -159,14 +159,12 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
 
   Future<void> _sendUsage() async {
     final account = widget.connection.activityScope;
-    final zone = capabilities['timeZone'];
     if (sending ||
         busy ||
         !joined ||
         !consent ||
         !usageAccess ||
-        account == null ||
-        zone is! String) {
+        account == null) {
       return;
     }
     final generation = ++uploadGeneration;
@@ -188,16 +186,30 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       }
       final epoch = await bridge.prepareActivityUpload(account);
       if (!current()) return;
-      if (epoch == null)
+      if (epoch == null) {
         throw const FormatException('Missing Android queue epoch');
+      }
       final retried = await widget.connection.sendActivity(
         bridge,
         scope: account,
         epoch: epoch,
       );
       if (!current()) return;
-      final end = DateTime.now();
-      final midnight = DateTime(end.year, end.month, end.day - 6);
+      final periodData = await bridge.getCollectionPeriods();
+      if (!current()) return;
+      final periods = periodData['periods'] as List;
+      final zone = periodData['timeZone'];
+      if (periods.isEmpty || zone is! String) {
+        throw const FormatException('Usage period unavailable');
+      }
+      final end = DateTime.fromMillisecondsSinceEpoch(
+        (periods.last as Map)['toUtcMs'] as int,
+        isUtc: true,
+      );
+      final midnight = DateTime.fromMillisecondsSinceEpoch(
+        (periods.first as Map)['fromUtcMs'] as int,
+        isUtc: true,
+      );
       final earliest = end.subtract(const Duration(days: 7));
       final start = midnight.isBefore(earliest) ? earliest : midnight;
       final result = await bridge.queryDailyUsage(
@@ -206,11 +218,12 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         timeZone: zone,
       );
       if (!current()) return;
+      if (result['status'] != 'ok') {
+        throw const FormatException('Usage unavailable');
+      }
       final rows = (result['rows'] as List)
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
-      if (result['status'] != 'ok')
-        throw const FormatException('Usage unavailable');
       if (rows.isEmpty) {
         uploadMessage = retried == 0
             ? '보낼 수 있는 이용 기록이 아직 없어요.'

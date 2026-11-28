@@ -53,7 +53,6 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 response.put("sdkInt", Build.VERSION.SDK_INT);
                 response.put("usageAccess", hasUsageAccess());
                 response.put("usageQuerySupported", true);
-                response.put("timeZone", ZoneId.systemDefault().getId());
                 response.put("enforcement", "unsupported");
                 result.success(response);
                 break;

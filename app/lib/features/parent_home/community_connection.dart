@@ -161,7 +161,7 @@ class CommunityConnection extends ChangeNotifier {
     final headers = {
       if (session != null) 'authorization': 'Bearer $session',
       if (body != null) 'content-type': 'application/json',
-      if (idempotencyKey != null) 'idempotency-key': idempotencyKey,
+      'idempotency-key': ?idempotencyKey,
     };
     late http.Response reply;
     try {
