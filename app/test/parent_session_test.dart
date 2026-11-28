@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -19,6 +21,31 @@ class MemoryStore implements SessionStore {
 }
 
 void main() {
+  testWidgets('iOS 보호자 화면은 보안 저장소에서 세션을 조회한다', (tester) async {
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    final reads = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'read');
+      reads.add(call.arguments['key'] as String);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const MaterialApp(home: ParentHome()));
+    await tester.pumpAndSettle();
+
+    const base = String.fromEnvironment(
+      'ICARE_API_BASE_URL',
+      defaultValue: 'http://127.0.0.1:8811',
+    );
+    final hash = sha256.convert(utf8.encode('$base#parent'));
+    expect(reads, ['icare_session_$hash']);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   for (final status in [200, 401, 503]) {
     testWidgets('부모 화면 진입 시 저장된 세션을 검증한다 ($status)', (tester) async {
       final store = MemoryStore();
