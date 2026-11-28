@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,11 @@ import (
 	"time"
 )
 
+const (
+	defaultCodexModel   = "gpt-6.2-sol"
+	codexFailureBackoff = 30 * time.Second
+)
+
 // CodexAnalyzer requests generic questions for the full app taxonomy once.
 // Selecting a question and associating it with observations happen locally.
 type CodexAnalyzer struct {
@@ -20,6 +26,7 @@ type CodexAnalyzer struct {
 	model      string
 	mu         sync.Mutex
 	questions  map[string]string
+	retryAfter time.Time
 }
 
 func NewCodexAnalyzer(executable, model string) (*CodexAnalyzer, error) {
@@ -34,13 +41,21 @@ func NewCodexAnalyzer(executable, model string) (*CodexAnalyzer, error) {
 	if err != nil {
 		return nil, errors.New("Codex CLI path could not be resolved")
 	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		model = defaultCodexModel
+	}
 	return &CodexAnalyzer{executable: path, model: model}, nil
 }
 
-func (c *CodexAnalyzer) hasQuestions() bool {
+func (c *CodexAnalyzer) Model() string {
+	return c.model
+}
+
+func (c *CodexAnalyzer) questionState() (ready, coolingDown bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.questions != nil
+	return c.questions != nil, time.Now().Before(c.retryAfter)
 }
 
 func (c *CodexAnalyzer) Analyze(ctx context.Context, input ModelInput) (ModelOutput, error) {
@@ -70,13 +85,22 @@ func (c *CodexAnalyzer) questionBank(ctx context.Context) (map[string]string, er
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.questions == nil {
-		questions, err := c.generateQuestions(ctx)
-		if err != nil {
-			return nil, err
-		}
-		c.questions = questions
+	if c.questions != nil {
+		return c.questions, nil
 	}
+	if time.Now().Before(c.retryAfter) {
+		return nil, errors.New("Codex generation retry deferred")
+	}
+	questions, err := c.generateQuestions(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.retryAfter = time.Now().Add(codexFailureBackoff)
+			log.Printf("Codex questions unavailable (model=%q): %v", c.model, err)
+		}
+		return nil, err
+	}
+	c.questions = questions
+	c.retryAfter = time.Time{}
 	return c.questions, nil
 }
 
@@ -121,9 +145,11 @@ func (c *CodexAnalyzer) generateQuestions(ctx context.Context) (map[string]strin
 		"--disable", "browser_use", "--disable", "in_app_browser", "--disable", "computer_use",
 		"--disable", "view_image", "--disable", "memories", "--disable", "skill_search",
 		"--output-schema", schemaPath, "--output-last-message", answerPath, "--color", "never",
+		"--model", c.model,
 	}
-	if c.model != "" {
-		args = append(args, "--model", c.model)
+	switch c.model {
+	case defaultCodexModel, "gpt-6-luna", "gpt-6.2-astra":
+		args = append(args, "--config", `model_reasoning_effort="low"`)
 	}
 	cmd := c.command(ctx, dir, append(args, "-")...)
 	cmd.Stdin = strings.NewReader("부모가 아이에게 그대로 말할 수 있는 짧고 열린 한국어 질문을 다음 각 주제마다 하나 작성하세요. 사용 습관, 실제 활동, 감정 또는 건강상태를 추정하거나 평가하지 마세요. 구체적인 관찰이 없어도 쓸 수 있는 질문을 쓰고 물음표로 끝내세요. 기타는 최근 기억에 남는 일에 관해 물어보세요. 어떤 도구도 사용하지 말고, 응답 스키마의 각 필드에 질문 한 문장만 반환하세요. 주제: " + strings.Join(topics, ", "))

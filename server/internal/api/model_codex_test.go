@@ -24,6 +24,14 @@ func writeCodexStub(t *testing.T, script string) string {
 	return path
 }
 
+func codexFixtureBatch(id string, duration int) map[string]any {
+	batch := sampleBatch(id, duration)
+	end := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
+	batch["period"] = map[string]any{"from": end.Add(-time.Hour).Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"}
+	batch["usage"].([]map[string]any)[0]["localDate"] = end.Format("2006-01-02")
+	return batch
+}
+
 func TestCodexUsesGenericQuestionsForLiveAndSyntheticReports(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "private-test-key")
 	t.Setenv("CODEX_API_KEY", "private-test-key")
@@ -37,7 +45,7 @@ fi
 test "$1" = exec
 test ! -d .git
 arguments="$*"
-for required in --ephemeral --ignore-user-config read-only 'forced_login_method="chatgpt"' 'model_provider="openai"'; do
+for required in --ephemeral --ignore-user-config read-only 'forced_login_method="chatgpt"' 'model_provider="openai"' '--model gpt-6.2-sol' 'model_reasoning_effort="low"'; do
   case "$arguments" in *"$required"*) ;; *) exit 1 ;; esac
 done
 while [ "$1" != --output-last-message ]; do shift; done
@@ -70,12 +78,9 @@ JSON
 		{"live", "Minecraft", "game", "마인크래프트에서 어떤 집을 만들어 보고 싶어?", 2222222},
 		{"synthetic", "YouTube", "content", "우리 같이 어떤 영상을 보고 싶어?", 1999999},
 	} {
-		batch := sampleBatch("private-"+fixture.source, fixture.duration)
+		batch := codexFixtureBatch("private-"+fixture.source, fixture.duration)
 		batch["source"] = fixture.source
-		end := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
-		batch["period"] = map[string]any{"from": end.Add(-time.Hour).Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"}
 		row := batch["usage"].([]map[string]any)[0]
-		row["localDate"] = end.Format("2006-01-02")
 		row["id"], row["appKey"], row["category"] = "private-"+fixture.source, fixture.appKey, fixture.category
 		if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != http.StatusOK {
 			t.Fatal(w.Body)
@@ -119,7 +124,62 @@ exit 1
 	_, err = analyzer.Analyze(context.Background(), ModelInput{
 		primaryTopic: "교육", Observations: []ModelObservation{{Topic: "교육", EvidenceID: "e1"}},
 	})
-	if err == nil || !strings.Contains(err.Error(), "ChatGPT sign-in") || strings.Contains(err.Error(), "private-masked-key") || analyzer.hasQuestions() {
+	ready, _ := analyzer.questionState()
+	if err == nil || !strings.Contains(err.Error(), "ChatGPT sign-in") || strings.Contains(err.Error(), "private-masked-key") || ready {
 		t.Fatalf("API-key login did not fail safely: %v", err)
 	}
+}
+
+func TestCodexFailureBackoffPreservesFallbackAcrossFamilies(t *testing.T) {
+	executable := writeCodexStub(t, `
+if [ "$1" = login ] && [ "$2" = status ]; then
+  echo 'Logged in using ChatGPT'
+  exit 0
+fi
+test "$1" = exec
+printf '.\n' >> "$(dirname "$0")/attempts"
+exit 1
+`)
+	analyzer, err := NewCodexAnalyzer(executable, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret", Analyzer: analyzer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	reportWithFallback := func() {
+		t.Helper()
+		parent, childID, child := testFamily(t, s)
+		if w := postJSON(t, s, "/v1/activity/batches", child, codexFixtureBatch("codex-failure", 60000)); w.Code != http.StatusOK {
+			t.Fatal(w.Body)
+		}
+		s.jobs.Wait()
+		w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/latest?source=synthetic", parent, nil)
+		var result report
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK ||
+			result.AnalysisMode != "rule_based" || result.ModelStatus != "error" || len(result.Actions) == 0 {
+			t.Fatalf("missing rule-based fallback: %d %s (%v)", w.Code, w.Body, err)
+		}
+	}
+	assertAttempts := func(expected int) {
+		t.Helper()
+		attempts, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "attempts"))
+		if err != nil || strings.Count(string(attempts), "\n") != expected {
+			t.Fatalf("CLI attempts = %q, want %d attempts (%v)", attempts, expected, err)
+		}
+		var reserved int
+		if err := s.db.QueryRow("SELECT count(*) FROM model_calls").Scan(&reserved); err != nil || reserved != expected {
+			t.Fatalf("quota reservations = %d, want %d (%v)", reserved, expected, err)
+		}
+	}
+	reportWithFallback()
+	reportWithFallback()
+	assertAttempts(1)
+	analyzer.mu.Lock()
+	analyzer.retryAfter = time.Now().Add(-time.Second)
+	analyzer.mu.Unlock()
+	reportWithFallback()
+	assertAttempts(2)
 }
