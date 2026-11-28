@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS ops_events (
 CREATE INDEX IF NOT EXISTS ops_source_time ON ops_events(source,at_ms);
 CREATE TABLE IF NOT EXISTS admin_sessions(token_hash TEXT PRIMARY KEY, operator TEXT NOT NULL, expires_ms INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS admin_login_attempts(client TEXT NOT NULL, at_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_totp_counters(scope TEXT PRIMARY KEY, counter INTEGER NOT NULL);
 
 CREATE TRIGGER IF NOT EXISTS observe_report_created AFTER INSERT ON reports
 BEGIN
@@ -75,9 +76,15 @@ BEGIN
       CASE WHEN NEW.stale=1 THEN 'MODEL_ERROR_PREVIOUS' ELSE 'MODEL_ERROR' END ELSE '' END, lower(hex(randomblob(12))));
 END;
 
-CREATE TRIGGER IF NOT EXISTS observe_job_failure AFTER UPDATE OF status ON report_jobs
-WHEN NEW.status='error' AND OLD.status<>'error'
+-- Upgraded workers record the actual failure ID and distinguish cancelled jobs.
+DROP TRIGGER IF EXISTS observe_job_failure;
+
+CREATE TRIGGER IF NOT EXISTS observe_usage_consent_revoked AFTER UPDATE OF enabled, scopes ON consents
+WHEN OLD.enabled=1
+ AND EXISTS (SELECT 1 FROM json_each(OLD.scopes) WHERE value='usage')
+ AND (NEW.enabled<>1 OR NOT EXISTS (SELECT 1 FROM json_each(NEW.scopes) WHERE value='usage'))
 BEGIN
   INSERT INTO ops_events(at_ms,kind,source,outcome,code,request_id)
-  VALUES(CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),'report',NEW.source,'error','REPORT_JOB_FAILED',lower(hex(randomblob(12))));
+  VALUES(CAST(strftime('%s','now') AS INTEGER)*1000 + CAST(substr(strftime('%f','now'),4,3) AS INTEGER),
+    'consent','shared','revoked','',lower(hex(randomblob(12))));
 END;

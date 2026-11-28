@@ -48,7 +48,14 @@ class ConsoleApi {
   }) async {
     final generation = _generation;
     try {
-      return await _send(path, method: method, query: query, body: body);
+      final result = await _send(
+        path,
+        method: method,
+        query: query,
+        body: body,
+      );
+      if (path == 'login' || path == 'logout') _generation++;
+      return result;
     } on ApiFailure catch (e) {
       if (e.status != 401 ||
           path == 'login' ||
@@ -57,7 +64,10 @@ class ConsoleApi {
         rethrow;
       }
       if (!quickSession) {
-        onExpired?.call();
+        if (generation == _generation) {
+          _generation++;
+          onExpired?.call();
+        }
         rethrow;
       }
       // The server rejected the request before performing an action.
@@ -85,7 +95,12 @@ class ConsoleApi {
       final reply = await (() async => http.Response.fromStream(
         await client.send(request),
       ))().timeout(const Duration(seconds: 15));
-      final decoded = jsonDecode(utf8.decode(reply.bodyBytes));
+      Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(reply.bodyBytes));
+      } on FormatException {
+        // Keep the HTTP status even when a gateway provides a non-JSON error.
+      }
       if (reply.statusCode < 200 || reply.statusCode >= 300) {
         throw ApiFailure(
           reply.statusCode,
@@ -94,13 +109,12 @@ class ConsoleApi {
               : '요청을 처리하지 못했습니다.',
         );
       }
-      return decoded as Json;
+      if (decoded is Json) return decoded;
+      throw const ApiFailure(0, '서버 응답을 읽을 수 없습니다.');
     } on TimeoutException {
       throw const ApiFailure(0, '서버 응답이 지연되고 있습니다. 다시 시도해 주세요.');
     } on http.ClientException {
       throw const ApiFailure(0, '서버에 연결하지 못했습니다. 연결 상태를 확인해 주세요.');
-    } on FormatException {
-      throw const ApiFailure(0, '서버 응답을 읽을 수 없습니다.');
     }
   }
 }
