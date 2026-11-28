@@ -52,7 +52,7 @@ func run() error {
 	} else if key != "" || model != "" {
 		return fmt.Errorf("GEMINI_API_KEY and GEMINI_MODEL must both be set")
 	}
-	app, err := api.New(api.Config{DatabasePath: path, DemoCode: demoCode, Analyzer: analyzer, ModelVersion: model})
+	app, err := api.New(api.Config{DatabasePath: path, DemoCode: demoCode, Analyzer: analyzer, ModelName: model, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")})
 	if err != nil {
 		return err
 	}

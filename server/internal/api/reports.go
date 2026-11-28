@@ -3,9 +3,11 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -27,20 +29,21 @@ type reportInterest struct {
 }
 
 type report struct {
-	Status        string            `json:"status"`
-	Source        string            `json:"source"`
-	GeneratedAt   string            `json:"generatedAt"`
-	AnalysisMode  string            `json:"analysisMode"`
-	ModelStatus   string            `json:"modelStatus"`
-	Coverage      map[string]any    `json:"coverage"`
-	Interests     []reportInterest  `json:"interests"`
-	Situation     map[string]any    `json:"situation"`
-	Actions       []any             `json:"actions"`
-	RelatedTopics []string          `json:"relatedTopics"`
-	Limits        []string          `json:"limits"`
-	Stale         bool              `json:"stale,omitempty"`
-	Period        map[string]string `json:"period"`
-	RefreshStatus string            `json:"refreshStatus,omitempty"`
+	Status          string            `json:"status"`
+	Source          string            `json:"source"`
+	GeneratedAt     string            `json:"generatedAt"`
+	AnalysisMode    string            `json:"analysisMode"`
+	ModelStatus     string            `json:"modelStatus"`
+	Coverage        map[string]any    `json:"coverage"`
+	Interests       []reportInterest  `json:"interests"`
+	Situation       map[string]any    `json:"situation"`
+	Actions         []any             `json:"actions"`
+	RelatedTopics   []string          `json:"relatedTopics"`
+	Limits          []string          `json:"limits"`
+	Stale           bool              `json:"stale,omitempty"`
+	Period          map[string]string `json:"period"`
+	RefreshStatus   string            `json:"refreshStatus,omitempty"`
+	modelComparison *ModelComparison
 }
 
 func loadRows(tx *sql.Tx, r *http.Request, child, source, from, to string) ([]usageRow, error) {
@@ -52,16 +55,26 @@ func loadRows(tx *sql.Tx, r *http.Request, child, source, from, to string) ([]us
 	result := []usageRow{}
 	for rows.Next() {
 		var data string
-		var row usageRow
+		var stored storedUsage
 		if err = rows.Scan(&data); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(data), &row); err != nil {
+		if err = json.Unmarshal([]byte(data), &stored); err != nil {
 			return nil, err
 		}
-		result = append(result, row)
+		stored.usageRow.fullDay = stored.FullDay
+		stored.usageRow.timeZone = stored.TimeZone
+		result = append(result, stored.usageRow)
 	}
 	return result, rows.Err()
+}
+
+func reportInputs(rows []usageRow) []storedUsage {
+	result := make([]storedUsage, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, storedUsage{usageRow: row, FullDay: row.fullDay, TimeZone: row.timeZone})
+	}
+	return result
 }
 
 func buildReport(rows, history []usageRow, source string, end time.Time) report {
@@ -71,6 +84,7 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		days            map[string]bool
 		evidence        []string
 		score           float64
+		specific        bool
 	}
 	groups := map[string]*group{}
 	days := map[string]bool{}
@@ -83,14 +97,11 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		if row.DurationMs == nil || *row.DurationMs == 0 {
 			continue
 		}
-		key := rowKey(row)
+		topic, category := publicTopic(row)
+		key := topic
 		g := groups[key]
 		if g == nil {
-			name := row.AppKey
-			if name == "" {
-				name = row.Category
-			}
-			g = &group{key: name, category: row.Category, days: map[string]bool{}}
+			g = &group{key: topic, category: category, days: map[string]bool{}, specific: topic != category}
 			groups[key] = g
 		}
 		g.total += *row.DurationMs
@@ -141,14 +152,52 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		if i == 5 {
 			break
 		}
-		interests = append(interests, reportInterest{Keyword: g.key, Category: g.category, Score: int(math.Round(g.score / maxScore * 100)), Confidence: "low", EvidenceIDs: g.evidence, Description: "해당 앱 또는 분류의 이용 시간이 관측되었습니다."})
+		interests = append(interests, reportInterest{Keyword: g.key, Category: g.category, Score: int(math.Round(g.score / maxScore * 100)), Confidence: interestConfidence(len(g.days), g.specific), EvidenceIDs: g.evidence, Description: "해당 앱 또는 분류의 이용 시간이 관측되었습니다."})
 	}
 	status := "ready"
+	actions := []any{}
 	if len(groups) == 0 {
 		status = "insufficient"
+	} else {
+		actions = append(actions, map[string]any{"kind": "conversation", "title": fmt.Sprintf("최근 이용한 %s에 대해 편하게 물어보세요.", interests[0].Keyword), "evidenceIds": interests[0].EvidenceIDs})
 	}
 	kind := "insufficient_baseline"
-	message := "변화 분석에 필요한 충분한 기준 기간이 없습니다."
+	firstComparisonDay := end.AddDate(0, 0, -7).Format("2006-01-02")
+	lastComparisonDay := end.Format("2006-01-02")
+	comparisonReady := true
+	comparisonDays := map[string]bool{}
+	cutoff, timeZone := "", ""
+	baselineZone := ""
+	consistentZone := true
+	for _, row := range history {
+		if row.LocalDate < firstComparisonDay || row.LocalDate > lastComparisonDay {
+			continue
+		}
+		if row.timeZone == "" {
+			consistentZone = false
+		} else if baselineZone == "" {
+			baselineZone = row.timeZone
+		} else if row.timeZone != baselineZone {
+			consistentZone = false
+		}
+		c := row.Comparison
+		if row.Quality != "complete" || c == nil || c.DurationMs == nil || c.NightDurationMs == nil || c.TimeBands == nil || row.timeZone == "" {
+			comparisonReady = false
+			continue
+		}
+		if cutoff == "" {
+			cutoff, timeZone = c.Until, row.timeZone
+		}
+		if c.Until != cutoff || row.timeZone != timeZone {
+			comparisonReady = false
+		}
+		comparisonDays[row.LocalDate] = true
+	}
+	for i := 0; i <= 7; i++ {
+		if !comparisonDays[end.AddDate(0, 0, -i).Format("2006-01-02")] {
+			comparisonReady = false
+		}
+	}
 	// A baseline is considered complete only if all seven previous dates have explicitly complete observations.
 	complete := map[string]bool{}
 	total := map[string]int64{}
@@ -156,20 +205,24 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 	bands := map[string]map[string]int64{}
 	incomplete := map[string]bool{}
 	for _, row := range history {
-		if row.Quality != "complete" {
+		duration, nightDuration, timeBands := row.DurationMs, row.NightDurationMs, row.TimeBands
+		if comparisonReady && row.LocalDate >= firstComparisonDay && row.LocalDate <= lastComparisonDay {
+			duration, nightDuration, timeBands = row.Comparison.DurationMs, row.Comparison.NightDurationMs, row.Comparison.TimeBands
+		}
+		if (!row.fullDay && !comparisonReady) || row.Quality != "complete" || nightDuration == nil || timeBands == nil {
 			incomplete[row.LocalDate] = true
 		}
 		complete[row.LocalDate] = true
-		if row.DurationMs != nil {
-			total[row.LocalDate] += *row.DurationMs
+		if duration != nil {
+			total[row.LocalDate] += *duration
 		}
-		if row.NightDurationMs != nil {
-			night[row.LocalDate] += *row.NightDurationMs
+		if nightDuration != nil {
+			night[row.LocalDate] += *nightDuration
 		}
 		if bands[row.LocalDate] == nil {
 			bands[row.LocalDate] = map[string]int64{}
 		}
-		for k, v := range row.TimeBands {
+		for k, v := range timeBands {
 			bands[row.LocalDate][k] += v
 		}
 	}
@@ -188,9 +241,25 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		}
 	}
 	today := end.Format("2006-01-02")
-	if baseline && complete[today] && !incomplete[today] {
+	situationEvidence := []string{}
+	var modelComparison *ModelComparison
+	if baseline && complete[today] && !incomplete[today] && consistentZone {
+		firstDay := end.AddDate(0, 0, -7).Format("2006-01-02")
+		seenEvidence := map[string]bool{}
+		for _, row := range history {
+			if row.LocalDate >= firstDay && row.LocalDate <= today && row.ID != "" && !seenEvidence[row.ID] {
+				situationEvidence = append(situationEvidence, row.ID)
+				seenEvidence[row.ID] = true
+			}
+		}
+		sort.Strings(situationEvidence)
 		nowTotal, baseTotal := float64(total[today]), float64(totalSum)/7
 		nowNight, baseNight := float64(night[today]), float64(nightSum)/7
+		basis := "full_day"
+		if comparisonReady {
+			basis = "same_time"
+		}
+		modelComparison = &ModelComparison{Basis: basis, CurrentDurationMs: total[today], BaselineDurationMs: baseTotal, CurrentNightMs: night[today], BaselineNightMs: baseNight}
 		switch {
 		case nowNight >= 2*baseNight && nowNight-baseNight >= 1800000:
 			kind = "night_increase"
@@ -201,17 +270,50 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		default:
 			kind = "stable"
 			if nowTotal > 0 && baseTotal > 0 {
-				for k, v := range bands[today] {
-					if math.Abs(float64(v)/nowTotal-(float64(bandSum[k])/7)/baseTotal) >= .30 {
+				allBands := map[string]bool{}
+				for k := range bands[today] {
+					allBands[k] = true
+				}
+				for k := range bandSum {
+					allBands[k] = true
+				}
+				for k := range allBands {
+					if math.Abs(float64(bands[today][k])/nowTotal-(float64(bandSum[k])/7)/baseTotal) >= .30 {
 						kind = "routine_shift"
 						break
 					}
 				}
 			}
 		}
-		message = "관측된 이용 통계를 이전 기간과 비교했습니다."
 	}
-	return report{Status: status, Source: source, GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano), AnalysisMode: "rule_based", ModelStatus: "unavailable", Coverage: map[string]any{"days": len(days), "quality": "limited"}, Interests: interests, Situation: map[string]any{"kind": kind, "icon": "neutral", "evidenceIds": []string{}, "message": message}, Actions: []any{}, RelatedTopics: []string{}, Limits: []string{"앱 이용 통계만으로 실제 활동이나 감정을 확정할 수 없습니다.", "변화 분석은 관측 범위와 품질에 영향을 받습니다."}}
+	return report{Status: status, Source: source, GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano), AnalysisMode: "rule_based", ModelStatus: "unavailable", Coverage: map[string]any{"days": len(days), "quality": "limited"}, Interests: interests, Situation: map[string]any{"kind": kind, "icon": "neutral", "evidenceIds": situationEvidence, "message": situationMessage(kind)}, Actions: actions, RelatedTopics: []string{}, Limits: []string{"앱 이용 통계만으로 실제 활동이나 감정을 확정할 수 없습니다.", "변화 분석은 관측 범위와 품질에 영향을 받습니다."}, modelComparison: modelComparison}
+}
+
+func situationMessage(kind string) string {
+	switch kind {
+	case "night_increase":
+		return "이전 기준 기간보다 야간 이용시간이 늘었어요."
+	case "usage_increase":
+		return "이전 기준 기간보다 전체 이용시간이 늘었어요."
+	case "usage_decrease":
+		return "이전 기준 기간보다 전체 이용시간이 줄었어요."
+	case "routine_shift":
+		return "이전 기준 기간과 비교해 주로 이용한 시간대가 달라졌어요."
+	case "stable":
+		return "이전 기준 기간과 비교해 이용 패턴에 큰 변화가 없어요."
+	default:
+		return "변화 분석에 필요한 충분한 기준 기간이 없습니다."
+	}
+}
+
+func interestConfidence(days int, specific bool) string {
+	if !specific || days < 3 {
+		return "low"
+	}
+	if days >= 7 {
+		return "high"
+	}
+	return "medium"
 }
 
 func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +349,9 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 	}
 	defer tx.Rollback()
 	child := r.PathValue("childID")
+	if !reportSessionOK(w, r, tx, u.ID) {
+		return
+	}
 	allowed, err := parentOf(r.Context(), tx, u.ID, child)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
@@ -265,6 +370,20 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		writeError(w, 403, "CONSENT_REQUIRED")
 		return
 	}
+	// A newer upload may have replaced this queued job before it acquired the
+	// report gate. Skip it before reserving or calling the model.
+	if expected, ok := r.Context().Value(reportJobKey{}).(string); ok {
+		var currentJob string
+		err = tx.QueryRowContext(r.Context(), "SELECT job_id FROM report_jobs WHERE child_id=? AND source=?", child, body.Source).Scan(&currentJob)
+		if err == sql.ErrNoRows || (err == nil && currentJob != expected) {
+			writeJSON(w, 200, map[string]string{"status": "superseded"})
+			return
+		}
+		if err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+	}
 	rows, err := loadRows(tx, r, child, body.Source, body.Period.From, body.Period.To)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
@@ -275,7 +394,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	input, _ := json.Marshal([]any{1, s.config.ModelVersion, s.config.Analyzer != nil, body, rows, history})
+	input, _ := json.Marshal([]any{s.config.ModelName, s.config.Analyzer != nil, body, reportInputs(rows), reportInputs(history)})
 	inputHash := hashed(string(input))
 	var oldHash, oldJSON string
 	var stale bool
@@ -322,7 +441,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		return
 	}
 	if callModel {
-		output, modelErr := s.config.Analyzer.Analyze(r.Context(), modelInput(rows))
+		output, modelErr := s.config.Analyzer.Analyze(r.Context(), modelInput(rows, end, result.Situation["kind"].(string), result.modelComparison))
 		if modelErr == nil {
 			result, modelErr = enrichReport(result, rows, output)
 		}
@@ -338,6 +457,9 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		return
 	}
 	defer tx.Rollback()
+	if !reportSessionOK(w, r, tx, u.ID) {
+		return
+	}
 	allowed, err = parentOf(r.Context(), tx, u.ID, child)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
@@ -366,7 +488,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	currentInput, _ := json.Marshal([]any{1, s.config.ModelVersion, s.config.Analyzer != nil, body, current, currentHistory})
+	currentInput, _ := json.Marshal([]any{s.config.ModelName, s.config.Analyzer != nil, body, reportInputs(current), reportInputs(currentHistory)})
 	if hashed(string(currentInput)) != inputHash {
 		result.Stale = true
 		writeJSON(w, 200, result)
@@ -380,11 +502,11 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 			return
 		}
 	}
-	if result.ModelStatus == "error" && oldJSON != "" {
+	if (result.ModelStatus == "error" || result.ModelStatus == "rate_limited") && oldJSON != "" {
 		var old report
 		if json.Unmarshal([]byte(oldJSON), &old) == nil && old.Status == "ready" && old.Period["from"] == body.Period.From && old.Period["to"] == body.Period.To {
 			old.Stale = true
-			old.ModelStatus = "error"
+			old.ModelStatus = result.ModelStatus
 			encoded, _ := json.Marshal(old)
 			if _, err = tx.ExecContext(r.Context(), "UPDATE reports SET report_json=?,stale=1 WHERE child_id=? AND source=?", string(encoded), child, body.Source); err != nil {
 				writeError(w, 500, "INTERNAL_ERROR")
@@ -409,6 +531,29 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		return
 	}
 	writeJSON(w, 200, result)
+}
+
+func reportSessionOK(w http.ResponseWriter, r *http.Request, tx *sql.Tx, parent string) bool {
+	if _, job := r.Context().Value(reportJobKey{}).(string); job {
+		return true
+	}
+	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		writeError(w, 401, "UNAUTHENTICATED")
+		return false
+	}
+	var expires string
+	err := tx.QueryRowContext(r.Context(), `SELECT s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN member_state m ON m.user_id=u.id WHERE s.token_hash=? AND s.user_id=? AND s.revoked_at IS NULL AND COALESCE(m.status,'active')='active'`, hashed(token), parent).Scan(&expires)
+	if err != nil && err != sql.ErrNoRows {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return false
+	}
+	deadline, parseErr := time.Parse(time.RFC3339Nano, expires)
+	if err == sql.ErrNoRows || parseErr != nil || !deadline.After(time.Now()) {
+		writeError(w, 401, "UNAUTHENTICATED")
+		return false
+	}
+	return true
 }
 
 func (s *Server) latestReport(w http.ResponseWriter, r *http.Request) {

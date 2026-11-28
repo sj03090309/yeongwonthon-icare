@@ -232,5 +232,35 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes, "capabilities": map[string]any{}})
+	usageConsent := false
+	for _, scope := range scopes {
+		if scope == "usage" {
+			usageConsent = true
+		}
+	}
+	children := []map[string]string{}
+	if u.Role == "parent" && familyID != "" {
+		rows, err := s.db.QueryContext(r.Context(), "SELECT user_id FROM family_members WHERE family_id=? AND role='child' ORDER BY user_id", familyID)
+		if err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				break
+			}
+			children = append(children, map[string]string{"id": id})
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes,
+		"children": children, "capabilities": map[string]any{"usageCollectionConsent": usageConsent, "usageGoalEnforcement": "unsupported"}})
 }
