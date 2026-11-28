@@ -215,7 +215,7 @@ class _ParentHomeState extends State<ParentHome>
               child: IndexedStack(
                 index: tab,
                 children: [
-                  HomeBody(onTopic: showTopic),
+                  const HomeBody(),
                   for (var i = 1; i < ParentTabBar.tabs.length; i++)
                     Builder(builder: (context) => secondaryTab(context, i)),
                 ],
