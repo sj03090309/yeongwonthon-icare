@@ -1,5 +1,5 @@
 name: icare_home
-description: 아이케어 부모 홈 디자인 비교
+description: 아이케어 부모 앱
 publish_to: none
 version: 0.1.0+1
 environment:
@@ -17,9 +17,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/type/Pretendard-OFL.txt
     - assets/type/OFL.txt
     - assets/admin/review_inbox.webp
   fonts:
     - family: NotoSansKR
       fonts:
         - asset: assets/type/NotoSansKR.ttf
+    - family: Pretendard
+      fonts:
+        - asset: assets/type/PretendardVariable.ttf

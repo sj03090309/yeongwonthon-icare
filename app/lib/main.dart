@@ -7,17 +7,11 @@ import 'features/parent_home/parent_home.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await glass.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-  final code = Uri.base.queryParameters['view']?.toUpperCase();
-  final first = HomeDesign.values.firstWhere(
-    (design) => design.code == code,
-    orElse: () => HomeDesign.conversation,
-  );
-  runApp(IcareStudy(initialDesign: first));
+  runApp(const IcareApp());
 }
 
-class IcareStudy extends StatelessWidget {
-  const IcareStudy({super.key, this.initialDesign = HomeDesign.conversation});
-  final HomeDesign initialDesign;
+class IcareApp extends StatelessWidget {
+  const IcareApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +32,7 @@ class IcareStudy extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: colors,
-        fontFamily: 'NotoSansKR',
+        fontFamily: parentFontFamily,
         scaffoldBackgroundColor: Palette.paper,
         splashFactory: InkRipple.splashFactory,
       ),
@@ -51,7 +45,7 @@ class IcareStudy extends StatelessWidget {
           ),
         ),
       ),
-      home: ParentHome(initialDesign: initialDesign),
+      home: const ParentHome(),
     );
   }
 }
