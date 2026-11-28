@@ -94,6 +94,7 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
             case "prepareActivityUpload":
             case "cancelActivityUpload":
             case "uploadActivity":
+            case "withdrawActivityConsent":
                 activityUpload(call, result);
                 break;
             default:
@@ -116,11 +117,15 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 if (call.method.equals("cancelActivityUpload")) {
                     uploader.disable();
                     finishSuccess(result, Collections.emptyMap());
+                } else if (call.method.equals("withdrawActivityConsent")) {
+                    withdrawActivityConsent(call, result, queue, uploader);
                 } else if (!hasUsageAccess()) {
                     uploader.disable();
                     finishError(result, "PERMISSION_REQUIRED");
                 } else if (sending) {
                     sendActivity(call, result, queue, uploader);
+                } else if (queue.withdrawalPending()) {
+                    finishError(result, "WITHDRAWAL_PENDING");
                 } else {
                     finishSuccess(result, Collections.singletonMap("epoch", uploader.enable()));
                 }
@@ -130,10 +135,24 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 finishError(result, code);
             } catch (IOException error) {
                 finishError(result, "UPLOAD_FAILED");
+            } catch (IllegalStateException error) {
+                finishError(result, "WITHDRAWAL_PENDING");
             } catch (IllegalArgumentException | JSONException error) {
                 finishError(result, "INVALID_UPLOAD");
             }
         });
+    }
+
+    private boolean allowCleartext() {
+        return (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    private void withdrawActivityConsent(MethodCall call, MethodChannel.Result result, ActivityQueue queue,
+                                         ActivityUpload uploader) throws IOException {
+        if (Boolean.TRUE.equals(call.argument("begin"))) uploader.withdraw();
+        ConsentWithdrawal.Result outcome = new ConsentWithdrawal(queue).send(
+                call.argument("origin"), call.argument("token"), call.argument("childId"), allowCleartext());
+        finishSuccess(result, Collections.singletonMap("status", outcome.name()));
     }
 
     private void sendActivity(MethodCall call, MethodChannel.Result result, ActivityQueue queue,
@@ -149,7 +168,6 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
             String batch = new JSONObject(payload).getString("batchId");
             queue.enqueue(epoch, batch, payload);
         }
-        boolean cleartext = (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         int uploaded = 0;
         for (ActivityQueue.Entry entry : queue.entries(epoch)) {
             if (!hasUsageAccess()) {
@@ -160,7 +178,7 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
             ActivityUpload.Result outcome;
             try {
                 outcome = uploader.send(entry,
-                        ActivityHttpCall.create(origin, token, entry.batchId, cleartext));
+                        ActivityHttpCall.create(origin, token, entry.batchId, allowCleartext()));
             } catch (ActivityHttpCall.HttpFailure error) {
                 if (error.status != 409 && error.status != 422) throw error;
                 queue.acknowledge(entry.batchId, entry.receipt);

@@ -45,7 +45,12 @@ void main() {
     );
     addTearDown(connection.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: ChildConnectionPage(connection: connection)),
+      MaterialApp(
+        home: ChildConnectionPage(
+          connection: connection,
+          deviceBridge: DeviceBridge(android: false),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('가족 상태 다시 확인'), findsOneWidget);
@@ -113,7 +118,12 @@ void main() {
     );
     addTearDown(connection.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: ChildConnectionPage(connection: connection)),
+      MaterialApp(
+        home: ChildConnectionPage(
+          connection: connection,
+          deviceBridge: DeviceBridge(android: false),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'test');
@@ -154,7 +164,7 @@ void main() {
       final calls = <String>[];
       final sending = Completer<Map<String, dynamic>>();
       String? scope;
-      var uploaded = false;
+      var uploaded = false, consent = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call.method);
@@ -198,10 +208,16 @@ void main() {
                 expect((batch['usage'] as List).single['category'], 'other');
                 uploaded = true;
                 return sending.future;
-              case 'cancelActivityUpload':
+              case 'withdrawActivityConsent':
+                if (scope == null) return {'status': 'NO_PENDING'};
                 expect(call.arguments['scope'], scope);
-                sending.complete({'uploadedCount': 1});
-                return {};
+                expect(call.arguments['childId'], 'child');
+                if (call.arguments['begin'] == true) {
+                  sending.complete({'uploadedCount': 1});
+                  return {'status': 'RETRY'};
+                }
+                consent = false;
+                return {'status': 'ACKNOWLEDGED'};
             }
             fail('Unexpected platform call ${call.method}');
           });
@@ -214,13 +230,14 @@ void main() {
         role: 'child',
         sessionStore: SavedSession(),
         client: MockClient((request) async {
-          if (request.url.path == '/v1/me/consent') {
-            calls.add('withdraw');
-            expect(jsonDecode(request.body)['enabled'], false);
-            return http.Response('{"enabled":false}', 200);
-          }
+          expect(request.url.path, '/v1/me');
           return http.Response(
-            '{"id":"child","role":"child","family":{"id":"family"},"scopes":["usage"]}',
+            jsonEncode({
+              'id': 'child',
+              'role': 'child',
+              'family': {'id': 'family'},
+              'scopes': consent ? ['usage'] : [],
+            }),
             200,
           );
         }),
@@ -241,10 +258,11 @@ void main() {
       expect(find.text('이용 기록 보내는 중…'), findsOneWidget);
       await tester.tap(find.text('수집 동의 철회'));
       await tester.pumpAndSettle();
-      expect(calls.sublist(calls.length - 2), [
-        'cancelActivityUpload',
-        'withdraw',
-      ]);
+      expect(calls.last, 'withdrawActivityConsent');
+      expect(find.text('이용 기록 보내기'), findsNothing);
+      expect(find.text('동의 철회 요청 다시 보내기'), findsOneWidget);
+      await tester.tap(find.text('동의 철회 요청 다시 보내기'));
+      await tester.pumpAndSettle();
       expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
       expect(find.text('이용 기록을 보냈어요.'), findsNothing);
     },

@@ -63,6 +63,25 @@ class CommunityConnection extends ChangeNotifier {
         .toString();
   }
 
+  Future<String> withdrawActivityConsent(
+    DeviceBridge bridge, {
+    required bool begin,
+  }) {
+    final account = supportId;
+    final token = _token;
+    final scope = activityScope;
+    if (account == null || token == null || scope == null) {
+      throw const _CommunityError('세션이 변경되었어요. 다시 로그인하세요.');
+    }
+    return bridge.withdrawActivityConsent(
+      scope: scope,
+      origin: base.origin,
+      token: token,
+      childId: account,
+      begin: begin,
+    );
+  }
+
   Future<int> sendActivity(
     DeviceBridge bridge, {
     required String scope,
