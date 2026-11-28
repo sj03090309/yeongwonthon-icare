@@ -7,6 +7,10 @@ case "$mode" in
   --local|--demo|--live) ;;
   *) echo "사용법: $0 [--local | --demo | --live]" >&2; exit 2 ;;
 esac
+if [ "${ICARE_AI_PROVIDER:-}" = "codex" ] && [ "$mode" = "--live" ]; then
+  echo 'ChatGPT 계정으로 연결한 Codex는 --local 또는 --demo에서 실행해 주세요.' >&2
+  exit 2
+fi
 flutter_bin="${FLUTTER_BIN:-flutter}"
 go_bin="${GO_BIN:-go}"
 dart_bin="${DART_BIN:-$(dirname "$(command -v "$flutter_bin")")/dart}"

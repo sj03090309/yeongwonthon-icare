@@ -416,8 +416,10 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 	}
 	result := buildReport(rows, history, body.Source, end)
 	result.Period = map[string]string{"from": body.Period.From, "to": body.Period.To}
-	callModel := false
-	if s.config.Analyzer != nil && len(result.Interests) > 0 {
+	// Reusing generic questions does not make an external request.
+	codex, _ := s.config.Analyzer.(*CodexAnalyzer)
+	callModel := len(result.Interests) > 0 && codex != nil && codex.hasQuestions()
+	if !callModel && s.config.Analyzer != nil && len(result.Interests) > 0 {
 		var family string
 		err = tx.QueryRowContext(r.Context(), "SELECT family_id FROM family_members WHERE user_id=?", child).Scan(&family)
 		if err != nil {
@@ -445,7 +447,9 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		return
 	}
 	if callModel {
-		output, modelErr := s.config.Analyzer.Analyze(r.Context(), modelInput(rows, end, result.Situation["kind"].(string), result.modelComparison))
+		modelData := modelInput(rows, end, result.Situation["kind"].(string), result.modelComparison)
+		modelData.primaryTopic = result.Interests[0].Keyword
+		output, modelErr := s.config.Analyzer.Analyze(r.Context(), modelData)
 		if modelErr == nil {
 			result, modelErr = enrichReport(result, rows, output)
 		}

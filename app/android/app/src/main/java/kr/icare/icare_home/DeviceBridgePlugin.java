@@ -5,6 +5,7 @@ import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,10 +13,12 @@ import android.os.Process;
 import android.os.UserManager;
 import android.provider.Settings;
 
+import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,11 +28,14 @@ import java.util.concurrent.Executors;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoCloseable {
     private final Context context;
     private final MethodChannel channel;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService uploadExecutor = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean closed;
 
@@ -47,6 +53,7 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 response.put("sdkInt", Build.VERSION.SDK_INT);
                 response.put("usageAccess", hasUsageAccess());
                 response.put("usageQuerySupported", true);
+                response.put("timeZone", ZoneId.systemDefault().getId());
                 response.put("enforcement", "unsupported");
                 result.success(response);
                 break;
@@ -84,9 +91,90 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 result.success(response);
                 break;
             }
+            case "prepareActivityUpload":
+            case "cancelActivityUpload":
+            case "uploadActivity":
+                activityUpload(call, result);
+                break;
             default:
                 result.notImplemented();
         }
+    }
+
+    private void activityUpload(MethodCall call, MethodChannel.Result result) {
+        String scope = call.argument("scope");
+        if (scope == null || !scope.matches("[0-9a-f]{64}")) {
+            result.error("INVALID_UPLOAD", null, null);
+            return;
+        }
+        boolean sending = call.method.equals("uploadActivity");
+        (sending ? uploadExecutor : executor).execute(() -> {
+            try {
+                ActivityQueue queue = new ActivityQueue(context.getNoBackupFilesDir().toPath()
+                        .resolve("activity").resolve(scope));
+                ActivityUpload uploader = new ActivityUpload(queue);
+                if (call.method.equals("cancelActivityUpload")) {
+                    uploader.disable();
+                    finishSuccess(result, Collections.emptyMap());
+                } else if (!hasUsageAccess()) {
+                    uploader.disable();
+                    finishError(result, "PERMISSION_REQUIRED");
+                } else if (sending) {
+                    sendActivity(call, result, queue, uploader);
+                } else {
+                    finishSuccess(result, Collections.singletonMap("epoch", uploader.enable()));
+                }
+            } catch (ActivityHttpCall.HttpFailure error) {
+                String code = error.status == 401 ? "UPLOAD_AUTH_REQUIRED"
+                        : error.status == 403 ? "UPLOAD_FORBIDDEN" : "UPLOAD_FAILED";
+                finishError(result, code);
+            } catch (IOException error) {
+                finishError(result, "UPLOAD_FAILED");
+            } catch (IllegalArgumentException | JSONException error) {
+                finishError(result, "INVALID_UPLOAD");
+            }
+        });
+    }
+
+    private void sendActivity(MethodCall call, MethodChannel.Result result, ActivityQueue queue,
+                              ActivityUpload uploader) throws IOException, JSONException {
+        String epoch = call.argument("epoch");
+        String origin = call.argument("origin");
+        String token = call.argument("token");
+        String payload = call.argument("payload");
+        if (epoch == null || origin == null || token == null || token.isEmpty()) {
+            throw new IllegalArgumentException("invalid upload");
+        }
+        if (payload != null) {
+            String batch = new JSONObject(payload).getString("batchId");
+            queue.enqueue(epoch, batch, payload);
+        }
+        boolean cleartext = (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        int uploaded = 0;
+        for (ActivityQueue.Entry entry : queue.entries(epoch)) {
+            if (!hasUsageAccess()) {
+                uploader.disable();
+                finishError(result, "PERMISSION_REVOKED");
+                return;
+            }
+            ActivityUpload.Result outcome;
+            try {
+                outcome = uploader.send(entry,
+                        ActivityHttpCall.create(origin, token, entry.batchId, cleartext));
+            } catch (ActivityHttpCall.HttpFailure error) {
+                if (error.status != 409 && error.status != 422) throw error;
+                queue.acknowledge(entry.batchId, entry.receipt);
+                finishError(result, "UPLOAD_REJECTED");
+                return;
+            }
+            if (outcome == ActivityUpload.Result.ACCEPTED) uploaded++;
+            else {
+                finishError(result, outcome == ActivityUpload.Result.REVOKED
+                        ? "UPLOAD_CANCELLED" : "UPLOAD_FAILED");
+                return;
+            }
+        }
+        finishSuccess(result, Collections.singletonMap("uploadedCount", uploaded));
     }
 
     private boolean hasUsageAccess() {
@@ -193,5 +281,6 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
         closed = true;
         channel.setMethodCallHandler(null);
         executor.shutdownNow();
+        uploadExecutor.shutdownNow();
     }
 }

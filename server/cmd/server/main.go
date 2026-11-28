@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,6 +29,27 @@ func listenAddress() string {
 	return "127.0.0.1:8000"
 }
 
+func configureAnalyzer(addr string, config *api.Config) error {
+	switch os.Getenv("ICARE_AI_PROVIDER") {
+	case "", "rule_based":
+		return nil
+	case "codex":
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return errors.New("ICARE_AI_PROVIDER=codex requires a loopback listen address such as 127.0.0.1:8000")
+		}
+		model := os.Getenv("ICARE_CODEX_MODEL")
+		config.Analyzer, err = api.NewCodexAnalyzer(os.Getenv("ICARE_CODEX_BIN"), model)
+		if err != nil {
+			return err
+		}
+		config.ModelName = "codex-questions-v1/" + model
+		return nil
+	default:
+		return errors.New("ICARE_AI_PROVIDER must be rule_based or codex")
+	}
+}
+
 func run() error {
 	path := os.Getenv("ICARE_DB_PATH")
 	if path == "" {
@@ -40,12 +62,17 @@ func run() error {
 			return fmt.Errorf("ICARE_DEMO_ACCESS_CODE is required when demo mode is enabled")
 		}
 	}
-	app, err := api.New(api.Config{DatabasePath: path, DemoCode: demoCode, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")})
+	addr := listenAddress()
+	config := api.Config{DatabasePath: path, DemoCode: demoCode, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")}
+	if err := configureAnalyzer(addr, &config); err != nil {
+		return err
+	}
+	app, err := api.New(config)
 	if err != nil {
 		return err
 	}
 	defer app.Close()
-	server := &http.Server{Addr: listenAddress(), Handler: app, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: addr, Handler: app, ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errs := make(chan error, 1)

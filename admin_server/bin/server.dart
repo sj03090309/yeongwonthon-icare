@@ -98,6 +98,7 @@ Future<void> main(List<String> args) async {
                 'accept',
                 'authorization',
                 'content-type',
+                'idempotency-key',
               }.contains(header))
                 header: null,
           },

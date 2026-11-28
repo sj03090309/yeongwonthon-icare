@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../../platform/device_bridge.dart';
 import 'community_post_page.dart';
 import 'design.dart';
 import 'session_store.dart';
@@ -34,6 +36,52 @@ class CommunityConnection extends ChangeNotifier {
   Future<Map<String, dynamic>> get(String path) => _request(path);
   Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
       _request(path, body: body, method: 'PUT');
+
+  String newConsentIntentKey() => _testDeviceKey();
+
+  Future<Map<String, dynamic>> setUsageConsent(
+    bool enabled, {
+    String? idempotencyKey,
+  }) => _request(
+    'me/consent',
+    body: {
+      'version': 'v1',
+      'scopes': ['usage'],
+      'enabled': enabled,
+    },
+    method: 'PUT',
+    idempotencyKey: idempotencyKey,
+  );
+
+  String? get activityScope {
+    final account = supportId;
+    if (_closed || role != 'child' || account == null || _token == null) {
+      return null;
+    }
+    return sha256
+        .convert(utf8.encode(jsonEncode([base.origin, account, _deviceKey])))
+        .toString();
+  }
+
+  Future<int> sendActivity(
+    DeviceBridge bridge, {
+    required String scope,
+    required String epoch,
+    Map<String, dynamic>? batch,
+  }) {
+    final token = _token;
+    if (token == null || scope != activityScope) {
+      throw const _CommunityError('세션이 변경되었어요. 다시 로그인하세요.');
+    }
+    return bridge.uploadActivity(
+      scope: scope,
+      epoch: epoch,
+      origin: base.origin,
+      token: token,
+      batch: batch,
+    );
+  }
+
   Future<Map<String, dynamic>> joinFamily(
     String code, {
     required bool usageConsent,
@@ -87,12 +135,14 @@ class CommunityConnection extends ChangeNotifier {
     _Json? body,
     Map<String, String>? query,
     String method = 'POST',
+    String? idempotencyKey,
   }) async {
     final uri = base.resolve('/v1/$path').replace(queryParameters: query);
     final session = _token;
     final headers = {
       if (session != null) 'authorization': 'Bearer $session',
       if (body != null) 'content-type': 'application/json',
+      if (idempotencyKey != null) 'idempotency-key': idempotencyKey,
     };
     late http.Response reply;
     try {

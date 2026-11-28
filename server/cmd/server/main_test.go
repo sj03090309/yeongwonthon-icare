@@ -1,11 +1,15 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/sj03090309/yeongwonthon-icare/server/internal/api"
 )
 
 func TestServerDoesNotActivateGeminiFromEnvironment(t *testing.T) {
+	t.Setenv("ICARE_AI_PROVIDER", "")
 	t.Setenv("GEMINI_API_KEY", "unused")
 	t.Setenv("GEMINI_MODEL", "")
 	t.Setenv("ICARE_DB_PATH", t.TempDir()+"/db.sqlite3")
@@ -14,6 +18,30 @@ func TestServerDoesNotActivateGeminiFromEnvironment(t *testing.T) {
 	err := run()
 	if err == nil || strings.Contains(err.Error(), "GEMINI") {
 		t.Fatalf("unexpected startup error: %v", err)
+	}
+}
+
+func TestCodexAnalyzerRequiresOptInAndLoopback(t *testing.T) {
+	var config api.Config
+	t.Setenv("ICARE_AI_PROVIDER", "")
+	if err := configureAnalyzer("0.0.0.0:8000", &config); err != nil || config.Analyzer != nil {
+		t.Fatalf("default analyzer: %T (%v)", config.Analyzer, err)
+	}
+	t.Setenv("ICARE_AI_PROVIDER", "codex")
+	if err := configureAnalyzer("0.0.0.0:8000", &config); err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("public address was accepted: %v", err)
+	}
+	execPath, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ICARE_CODEX_BIN", execPath)
+	t.Setenv("ICARE_CODEX_MODEL", "test-model")
+	if err := configureAnalyzer("[::1]:8000", &config); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := config.Analyzer.(*api.CodexAnalyzer); !ok || config.ModelName != "codex-questions-v1/test-model" {
+		t.Fatalf("unexpected analyzer: %T (%q)", config.Analyzer, config.ModelName)
 	}
 }
 

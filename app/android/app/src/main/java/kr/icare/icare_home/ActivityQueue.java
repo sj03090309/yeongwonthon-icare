@@ -116,6 +116,13 @@ final class ActivityQueue {
     List<Entry> entries() throws IOException {
         synchronized (lock) { return Collections.unmodifiableList(read().entries); }
     }
+    List<Entry> entries(String epoch) throws IOException {
+        synchronized (lock) {
+            State state = read();
+            if (!state.enabled || !state.epoch.equals(epoch)) return Collections.emptyList();
+            return Collections.unmodifiableList(state.entries);
+        }
+    }
     boolean acknowledge(String batchId, String receipt) throws IOException {
         synchronized (lock) {
             State state = read();

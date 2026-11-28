@@ -27,6 +27,7 @@ type ModelInput struct {
 	Observations []ModelObservation `json:"observations"`
 	Situation    string             `json:"situation"`
 	Comparison   *ModelComparison   `json:"comparison,omitempty"`
+	primaryTopic string
 }
 type ModelComparison struct {
 	Basis              string  `json:"basis"`
@@ -61,17 +62,24 @@ type GeminiAnalyzer struct {
 	Model  string
 }
 
+const minecraftTopic = "마인크래프트"
+
+var publicCategories = map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
+
 // Only curated public app identifiers may become specific topics. Unknown
 // identifiers are never sent to the model. The Minecraft package is listed at
 // https://play.google.com/store/apps/details?id=com.mojang.minecraftpe.
 func publicTopic(row usageRow) (string, string) {
-	categories := map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
-	category := categories[row.Category]
-	if category == "" {
-		category = "기타"
+	categoryKey := row.Category
+	if categoryKey == "content" {
+		categoryKey = "video"
 	}
-	if row.Category == "game" && (row.AppKey == "com.mojang.minecraftpe" || row.AppKey == "minecraft") {
-		return "마인크래프트", category
+	category := publicCategories[categoryKey]
+	if category == "" {
+		category = publicCategories["other"]
+	}
+	if categoryKey == "game" && (row.AppKey == "com.mojang.minecraftpe" || strings.EqualFold(row.AppKey, "Minecraft")) {
+		return minecraftTopic, category
 	}
 	return category, category
 }

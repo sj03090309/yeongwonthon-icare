@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -53,6 +55,32 @@ class DeviceBridge {
     'getCollectionPeriods',
     {'status': 'unsupported', 'periods': <dynamic>[]},
   );
+
+  Future<String?> prepareActivityUpload(String scope) async {
+    final result = await _invoke('prepareActivityUpload', {}, {'scope': scope});
+    return result['epoch'] as String?;
+  }
+
+  Future<void> cancelActivityUpload(String scope) async {
+    await _invoke('cancelActivityUpload', {}, {'scope': scope});
+  }
+
+  Future<int> uploadActivity({
+    required String scope,
+    required String epoch,
+    required String origin,
+    required String token,
+    Map<String, dynamic>? batch,
+  }) async {
+    final result = await _invoke('uploadActivity', {}, {
+      'scope': scope,
+      'epoch': epoch,
+      'origin': origin,
+      'token': token,
+      if (batch != null) 'payload': jsonEncode(batch),
+    });
+    return result['uploadedCount'] as int? ?? 0;
+  }
 
   Future<Map<String, dynamic>> queryDailyUsage({
     required int fromUtcMs,
