@@ -43,6 +43,7 @@ final class ActivityQueue {
         synchronized (lock) { clearInterruptedWrites(); }
     }
 
+    Path scope() { return file; }
     boolean enabled() throws IOException { synchronized (lock) { return read().enabled; } }
     String enable() throws IOException {
         synchronized (lock) {
