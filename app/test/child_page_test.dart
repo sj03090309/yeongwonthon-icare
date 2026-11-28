@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:icare_home/features/child/child_connection_page.dart';
 import 'package:icare_home/features/parent_home/community_connection.dart';
 import 'package:icare_home/features/parent_home/session_store.dart';
+import 'package:icare_home/platform/device_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SavedSession implements SessionStore {
@@ -42,7 +45,12 @@ void main() {
     );
     addTearDown(connection.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: ChildConnectionPage(connection: connection)),
+      MaterialApp(
+        home: ChildConnectionPage(
+          connection: connection,
+          deviceBridge: DeviceBridge(android: false),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('가족 상태 다시 확인'), findsOneWidget);
@@ -54,7 +62,8 @@ void main() {
   testWidgets('child joins a family after reviewing the usage consent', (
     tester,
   ) async {
-    var joined = false;
+    var joined = false, usageConsent = true;
+    final revokeKeys = <String>[];
     final connection = CommunityConnection(
       'https://example.test',
       role: 'child',
@@ -74,17 +83,29 @@ void main() {
               'id': 'child',
               'role': 'child',
               'family': joined ? {'id': 'family'} : null,
-              'scopes': joined ? ['usage'] : [],
+              'scopes': joined && usageConsent ? ['usage'] : [],
             }),
             200,
           );
         }
         if (request.url.path == '/v1/me/consent') {
           expect(request.method, 'PUT');
-          return http.Response(
-            jsonEncode({'enabled': jsonDecode(request.body)['enabled']}),
-            200,
-          );
+          final enabled = jsonDecode(request.body)['enabled'] as bool;
+          final key = request.headers['idempotency-key'];
+          if (!enabled) {
+            expect(key, matches(RegExp(r'^[0-9a-f]{64}$')));
+            revokeKeys.add(key!);
+            if (revokeKeys.length == 1) return http.Response('{}', 503);
+            if (revokeKeys.length == 2) {
+              expect(key, revokeKeys.first);
+              return http.Response('{"enabled":false,"duplicate":true}', 200);
+            }
+            expect(key, isNot(revokeKeys.first));
+          } else {
+            expect(key, isNull);
+          }
+          usageConsent = enabled;
+          return http.Response(jsonEncode({'enabled': enabled}), 200);
         }
         expect(jsonDecode(request.body)['scopes'], ['usage']);
         expect(jsonDecode(request.body)['displayName'], '하린');
@@ -97,7 +118,12 @@ void main() {
     );
     addTearDown(connection.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: ChildConnectionPage(connection: connection)),
+      MaterialApp(
+        home: ChildConnectionPage(
+          connection: connection,
+          deviceBridge: DeviceBridge(android: false),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'test');
@@ -116,7 +142,13 @@ void main() {
     await tester.tap(find.text('가족 연결'));
     await tester.pumpAndSettle();
     expect(find.text('가족이 연결되었어요.'), findsOneWidget);
-    expect(find.textContaining('자동 수집은 아직 지원하지 않아요'), findsOneWidget);
+    expect(find.textContaining('Android 기기에서 지원해요'), findsOneWidget);
+    await tester.tap(find.text('수집 동의 철회'));
+    await tester.pumpAndSettle();
+    expect(find.text('수집 동의 철회'), findsOneWidget);
+    await tester.tap(find.text('수집 동의 철회'));
+    await tester.pumpAndSettle();
+    expect(find.text('수집 동의 철회'), findsOneWidget);
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
@@ -124,4 +156,131 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android records are normalized and revocation cancels an in-flight upload',
+    (tester) async {
+      const channel = MethodChannel('icare/device/v1');
+      final calls = <String>[];
+      final sending = Completer<Map<String, dynamic>>();
+      String? scope;
+      var uploaded = false, consent = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            switch (call.method) {
+              case 'getCapabilities':
+                return {'usageQuerySupported': true, 'usageAccess': true};
+              case 'getCollectionPeriods':
+                return {
+                  'status': 'ok',
+                  'timeZone': 'UTC',
+                  'periods': [
+                    {
+                      'fromUtcMs': DateTime.utc(
+                        2026,
+                        11,
+                        28,
+                      ).millisecondsSinceEpoch,
+                      'toUtcMs': DateTime.utc(
+                        2026,
+                        11,
+                        28,
+                        12,
+                      ).millisecondsSinceEpoch,
+                    },
+                  ],
+                };
+              case 'prepareActivityUpload':
+                scope = call.arguments['scope'] as String;
+                expect(scope, matches(RegExp(r'^[0-9a-f]{64}$')));
+                return {'epoch': 'version'};
+              case 'queryDailyUsage':
+                final to = call.arguments['toUtcMs'] as int;
+                return {
+                  'status': 'ok',
+                  'quality': 'partial',
+                  'rows': [
+                    {
+                      'localDate': DateTime.fromMillisecondsSinceEpoch(
+                        to,
+                        isUtc: true,
+                      ).toIso8601String().substring(0, 10),
+                      'appId': 'private.example.package',
+                      'durationMs': 1000,
+                    },
+                  ],
+                };
+              case 'uploadActivity':
+                expect(call.arguments['scope'], scope);
+                expect(call.arguments['epoch'], 'version');
+                expect(call.arguments['token'], 'saved');
+                expect(call.arguments['origin'], 'https://example.test');
+                final payload = call.arguments['payload'] as String?;
+                if (payload == null) return {'uploadedCount': 0};
+                expect(payload, isNot(contains('private.example.package')));
+                final batch = jsonDecode(payload) as Map;
+                expect(batch['source'], 'live');
+                expect((batch['usage'] as List).single['category'], 'other');
+                uploaded = true;
+                return sending.future;
+              case 'withdrawActivityConsent':
+                if (scope == null) return {'status': 'NO_PENDING'};
+                expect(call.arguments['scope'], scope);
+                expect(call.arguments['childId'], 'child');
+                if (call.arguments['begin'] == true) {
+                  sending.complete({'uploadedCount': 1});
+                  return {'status': 'RETRY'};
+                }
+                consent = false;
+                return {'status': 'ACKNOWLEDGED'};
+            }
+            fail('Unexpected platform call ${call.method}');
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final connection = CommunityConnection(
+        'https://example.test',
+        role: 'child',
+        sessionStore: SavedSession(),
+        client: MockClient((request) async {
+          expect(request.url.path, '/v1/me');
+          return http.Response(
+            jsonEncode({
+              'id': 'child',
+              'role': 'child',
+              'family': {'id': 'family'},
+              'scopes': consent ? ['usage'] : [],
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(connection.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChildConnectionPage(
+            connection: connection,
+            deviceBridge: DeviceBridge(android: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('이용 기록 보내기'));
+      await tester.pumpAndSettle();
+      expect(uploaded, true);
+      expect(find.text('이용 기록 보내는 중…'), findsOneWidget);
+      await tester.tap(find.text('수집 동의 철회'));
+      await tester.pumpAndSettle();
+      expect(calls.last, 'withdrawActivityConsent');
+      expect(find.text('이용 기록 보내기'), findsNothing);
+      expect(find.text('동의 철회 요청 다시 보내기'), findsOneWidget);
+      await tester.tap(find.text('동의 철회 요청 다시 보내기'));
+      await tester.pumpAndSettle();
+      expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
+      expect(find.text('이용 기록을 보냈어요.'), findsNothing);
+    },
+  );
 }

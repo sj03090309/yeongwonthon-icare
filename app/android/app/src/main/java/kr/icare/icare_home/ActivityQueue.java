@@ -116,6 +116,13 @@ final class ActivityQueue {
     List<Entry> entries() throws IOException {
         synchronized (lock) { return Collections.unmodifiableList(read().entries); }
     }
+    List<Entry> entries(String epoch) throws IOException {
+        synchronized (lock) {
+            State state = read();
+            if (!state.enabled || !state.epoch.equals(epoch)) return Collections.emptyList();
+            return Collections.unmodifiableList(state.entries);
+        }
+    }
     boolean acknowledge(String batchId, String receipt) throws IOException {
         synchronized (lock) {
             State state = read();
@@ -130,13 +137,25 @@ final class ActivityQueue {
         }
     }
     private State read() throws IOException {
-        State state = new State();
-        if (!Files.exists(file)) return state;
+        if (!Files.exists(file)) return new State();
         if (Files.size(file) > MAX_FILE_BYTES) throw new IOException("activity queue too large");
+        try {
+            return read(true);
+        } catch (IOException currentError) {
+            try {
+                return read(false);
+            } catch (IOException legacyError) {
+                currentError.addSuppressed(legacyError);
+                throw currentError;
+            }
+        }
+    }
+    private State read(boolean hasWithdrawal) throws IOException {
+        State state = new State();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             state.enabled = in.readBoolean();
             state.epoch = readString(in);
-            state.withdrawal = readString(in);
+            if (hasWithdrawal) state.withdrawal = readString(in);
             int count = in.readInt();
             if (count < 0 || count > MAX_ENTRIES || (state.enabled && (state.epoch.isEmpty() || !state.withdrawal.isEmpty())) || (!state.enabled && count != 0))
                 throw new IOException("invalid activity queue");

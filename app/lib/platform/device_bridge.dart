@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -10,6 +12,8 @@ class DeviceBridge {
 
   final bool _android;
   final MethodChannel _channel;
+
+  bool get isAndroid => _android;
 
   Future<Map<String, dynamic>> _invoke(
     String method,
@@ -53,6 +57,53 @@ class DeviceBridge {
     'getCollectionPeriods',
     {'status': 'unsupported', 'periods': <dynamic>[]},
   );
+
+  Future<String?> prepareActivityUpload(String scope) async {
+    final result = await _invoke('prepareActivityUpload', {}, {'scope': scope});
+    return result['epoch'] as String?;
+  }
+
+  Future<void> cancelActivityUpload(String scope) async {
+    await _invoke('cancelActivityUpload', {}, {'scope': scope});
+  }
+
+  Future<String> withdrawActivityConsent({
+    required String scope,
+    required String origin,
+    required String token,
+    required String childId,
+    required bool begin,
+  }) async {
+    final result = await _invoke(
+      'withdrawActivityConsent',
+      const {'status': 'UNSUPPORTED'},
+      {
+        'scope': scope,
+        'origin': origin,
+        'token': token,
+        'childId': childId,
+        'begin': begin,
+      },
+    );
+    return result['status'] as String;
+  }
+
+  Future<int> uploadActivity({
+    required String scope,
+    required String epoch,
+    required String origin,
+    required String token,
+    Map<String, dynamic>? batch,
+  }) async {
+    final result = await _invoke('uploadActivity', {}, {
+      'scope': scope,
+      'epoch': epoch,
+      'origin': origin,
+      'token': token,
+      if (batch != null) 'payload': jsonEncode(batch),
+    });
+    return result['uploadedCount'] as int? ?? 0;
+  }
 
   Future<Map<String, dynamic>> queryDailyUsage({
     required int fromUtcMs,

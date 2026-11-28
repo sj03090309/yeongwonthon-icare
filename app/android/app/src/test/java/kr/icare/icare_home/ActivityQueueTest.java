@@ -1,6 +1,7 @@
 package kr.icare.icare_home;
 
 import org.junit.Test;
+import java.io.DataOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import static org.junit.Assert.*;
@@ -37,8 +38,29 @@ public class ActivityQueueTest {
         assertNotEquals(oldEpoch, newEpoch);
         assertFalse(queue.enqueue(oldEpoch, "old", "old"));
         assertTrue(restarted.enqueue(newEpoch, "same", "new"));
+        assertTrue(queue.entries(oldEpoch).isEmpty());
+        assertEquals("new", queue.entries(newEpoch).get(0).payload);
         assertFalse(queue.acknowledge(old.batchId, old.receipt));
         assertEquals("new", queue.entries().get(0).payload);
+    }
+
+    @Test public void preservesLegacyQueuedPayloadWhenAddingDurableWithdrawal() throws Exception {
+        Path dir = Files.createTempDirectory("activity-queue");
+        try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(dir.resolve("activity-queue")))) {
+            out.writeBoolean(true);
+            out.writeInt(5);
+            out.writeBytes("epoch");
+            out.writeInt(1);
+            for (String value : new String[]{"id", "payload", "receipt"}) {
+                out.writeInt(value.length());
+                out.writeBytes(value);
+            }
+        }
+        ActivityQueue queue = new ActivityQueue(dir);
+        assertEquals("payload", queue.entries("epoch").get(0).payload);
+        String withdrawal = queue.requestWithdrawal();
+        assertEquals(withdrawal, new ActivityQueue(dir).withdrawalId());
+        assertTrue(new ActivityQueue(dir).entries().isEmpty());
     }
 
     @Test public void disableRemovesInterruptedTemporaryWrites() throws Exception {

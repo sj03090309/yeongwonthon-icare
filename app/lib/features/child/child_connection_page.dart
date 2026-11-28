@@ -1,5 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../platform/activity_batch.dart';
+import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
 
 class ChildConnectionPage extends StatefulWidget {
@@ -7,15 +12,31 @@ class ChildConnectionPage extends StatefulWidget {
     super.key,
     required this.connection,
     this.disposeConnection = false,
+    this.deviceBridge,
   });
   final CommunityConnection connection;
   final bool disposeConnection;
+  final DeviceBridge? deviceBridge;
 
   @override
   State<ChildConnectionPage> createState() => _ChildConnectionPageState();
 }
 
-class _ChildConnectionPageState extends State<ChildConnectionPage> {
+class _ChildConnectionPageState extends State<ChildConnectionPage>
+    with WidgetsBindingObserver {
+  late final DeviceBridge bridge = widget.deviceBridge ?? DeviceBridge();
+  static final batchBuilder = UsageBatchBuilder(
+    publicApps: const {
+      'com.google.android.youtube': PublicApp('YouTube', 'content'),
+      'com.google.android.apps.youtube.kids': PublicApp(
+        'YouTube Kids',
+        'content',
+      ),
+      'com.mojang.minecraftpe': PublicApp('Minecraft', 'game'),
+      'com.roblox.client': PublicApp('Roblox', 'game'),
+      'com.duolingo': PublicApp('Duolingo', 'education'),
+    },
+  );
   final accessCode = TextEditingController();
   final inviteCode = TextEditingController();
   final displayName = TextEditingController();
@@ -25,15 +46,45 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
   bool familyLoaded = false;
   bool restoring = true;
   String? error;
+  Map<String, dynamic> capabilities = {};
+  bool sending = false;
+  int uploadGeneration = 0;
+  String? uploadMessage;
+  String? revocationKey;
+  bool withdrawalPending = false;
+
+  bool get supportsUsage => capabilities['usageQuerySupported'] == true;
+  bool get usageAccess => capabilities['usageAccess'] == true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restore();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshCapabilities());
+      if (withdrawalPending && widget.connection.supportId != null) {
+        unawaited(_perform(() => _sendWithdrawal(begin: false)));
+      }
+    }
+  }
+
+  Future<void> _refreshCapabilities() async {
+    try {
+      final updated = await bridge.getCapabilities();
+      if (mounted) setState(() => capabilities = updated);
+    } on PlatformException {
+      if (mounted) setState(() => capabilities = {});
+    }
   }
 
   Future<void> _restore() async {
     try {
+      await _refreshCapabilities();
       await widget.connection.restore();
       if (widget.connection.supportId != null) await _loadFamily();
     } catch (e) {
@@ -44,10 +95,184 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
   }
 
   Future<void> _loadFamily() async {
+    await _readFamily();
+    if (bridge.isAndroid) await _sendWithdrawal(begin: false);
+  }
+
+  Future<void> _readFamily() async {
     final me = await widget.connection.get('me');
     joined = me['family'] != null;
     consent = (me['scopes'] as List? ?? []).contains('usage');
     familyLoaded = true;
+  }
+
+  Future<void> _sendWithdrawal({required bool begin}) async {
+    final response = await widget.connection.withdrawActivityConsent(
+      bridge,
+      begin: begin,
+    );
+    if (response == 'UNSUPPORTED') {
+      if (begin) throw const FormatException('기기의 수집 동의 설정을 확인할 수 없어요.');
+      return;
+    }
+    withdrawalPending = response != 'ACKNOWLEDGED' && response != 'NO_PENDING';
+    if (response == 'ACKNOWLEDGED' || response == 'SESSION_EXPIRED') {
+      consent = false;
+      familyLoaded = false;
+      await _readFamily();
+    }
+  }
+
+  Future<void> _changeConsent(bool enabled) async {
+    uploadGeneration++;
+    sending = false;
+    uploadMessage = null;
+    if (bridge.isAndroid && !enabled) {
+      await _sendWithdrawal(begin: true);
+      return;
+    }
+    final key = enabled
+        ? null
+        : revocationKey ??= widget.connection.newConsentIntentKey();
+    final result = await widget.connection.setUsageConsent(
+      enabled,
+      idempotencyKey: key,
+    );
+    if (result['duplicate'] == true) {
+      await _readFamily();
+    } else {
+      consent = enabled;
+    }
+    revocationKey = null;
+  }
+
+  Future<void> _openUsageSettings() async {
+    try {
+      final response = await bridge.openUsageAccessSettings();
+      if (mounted && response['opened'] != true) {
+        setState(() => uploadMessage = '설정을 열 수 없어요. 기기 설정에서 사용정보 접근을 허용하세요.');
+      }
+    } on PlatformException {
+      if (mounted) setState(() => uploadMessage = '기기의 사용정보 접근 설정을 열 수 없어요.');
+    }
+  }
+
+  Future<void> _sendUsage() async {
+    final account = widget.connection.activityScope;
+    if (sending ||
+        busy ||
+        !joined ||
+        !consent ||
+        !usageAccess ||
+        account == null) {
+      return;
+    }
+    final generation = ++uploadGeneration;
+    bool current() => mounted && generation == uploadGeneration;
+    setState(() {
+      sending = true;
+      uploadMessage = null;
+    });
+    try {
+      final me = await widget.connection.profile();
+      if (!current()) return;
+      if (account != widget.connection.activityScope) return;
+      if (me['family'] == null ||
+          !(me['scopes'] as List? ?? []).contains('usage')) {
+        joined = me['family'] != null;
+        consent = false;
+        await bridge.cancelActivityUpload(account);
+        return;
+      }
+      final epoch = await bridge.prepareActivityUpload(account);
+      if (!current()) return;
+      if (epoch == null) {
+        throw const FormatException('Missing Android queue epoch');
+      }
+      final retried = await widget.connection.sendActivity(
+        bridge,
+        scope: account,
+        epoch: epoch,
+      );
+      if (!current()) return;
+      final periodData = await bridge.getCollectionPeriods();
+      if (!current()) return;
+      final periods = periodData['periods'] as List;
+      final zone = periodData['timeZone'];
+      if (periods.isEmpty || zone is! String) {
+        throw const FormatException('Usage period unavailable');
+      }
+      final end = DateTime.fromMillisecondsSinceEpoch(
+        (periods.last as Map)['toUtcMs'] as int,
+        isUtc: true,
+      );
+      final midnight = DateTime.fromMillisecondsSinceEpoch(
+        (periods.first as Map)['fromUtcMs'] as int,
+        isUtc: true,
+      );
+      final earliest = end.subtract(const Duration(days: 7));
+      final start = midnight.isBefore(earliest) ? earliest : midnight;
+      final result = await bridge.queryDailyUsage(
+        fromUtcMs: start.millisecondsSinceEpoch,
+        toUtcMs: end.millisecondsSinceEpoch,
+        timeZone: zone,
+      );
+      if (!current()) return;
+      if (result['status'] != 'ok') {
+        throw const FormatException('Usage unavailable');
+      }
+      final rows = (result['rows'] as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+      if (rows.isEmpty) {
+        uploadMessage = retried == 0
+            ? '보낼 수 있는 이용 기록이 아직 없어요.'
+            : '전송을 기다리던 이용 기록을 보냈어요.';
+        return;
+      }
+      final batch = batchBuilder.build(
+        deviceId: account,
+        consentVersion: 'v1',
+        source: 'live',
+        fromUtc: start,
+        toUtc: end,
+        timeZone: zone,
+        quality: result['quality'] as String,
+        rows: rows,
+      );
+      final sent = await widget.connection.sendActivity(
+        bridge,
+        scope: account,
+        epoch: epoch,
+        batch: batch,
+      );
+      if (current()) {
+        uploadMessage = sent == 0 ? '전송이 중단되었어요.' : '이용 기록을 보냈어요.';
+      }
+    } on PlatformException catch (e) {
+      if (current()) {
+        uploadMessage = switch (e.code) {
+          'PERMISSION_REQUIRED' ||
+          'PERMISSION_REVOKED' => '사용정보 접근을 허용한 뒤 다시 시도하세요.',
+          'OS_DATA_UNAVAILABLE' => '기기에서 이용 기록을 읽을 수 없어요.',
+          'UPLOAD_AUTH_REQUIRED' => '세션을 확인하려면 다시 시도하세요.',
+          'UPLOAD_FORBIDDEN' => '가족 연결이나 수집 동의를 다시 확인하세요.',
+          'WITHDRAWAL_PENDING' => '수집 동의 철회 요청을 먼저 보내 주세요.',
+          'UPLOAD_REJECTED' =>
+            '서버가 일부 이용 기록을 받지 못했어요. 기기 시간과 날짜를 확인한 뒤 다시 시도하세요.',
+          'UPLOAD_CANCELLED' => '전송이 중단되었어요.',
+          _ => '이용 기록을 보내지 못했어요. 다시 시도하세요.',
+        };
+        if (e.code == 'WITHDRAWAL_PENDING') withdrawalPending = true;
+        if (e.code == 'PERMISSION_REQUIRED' || e.code == 'PERMISSION_REVOKED') {
+          await _refreshCapabilities();
+        }
+      }
+    } catch (_) {
+      if (current()) uploadMessage = '이용 기록을 보내지 못했어요. 다시 시도하세요.';
+    } finally {
+      if (current()) setState(() => sending = false);
+    }
   }
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -67,6 +292,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     accessCode.dispose();
     inviteCode.dispose();
     displayName.dispose();
@@ -140,35 +366,45 @@ class _ChildConnectionPageState extends State<ChildConnectionPage> {
           ),
         ] else ...[
           const Text('가족이 연결되었어요.'),
-          const Text('자동 수집은 아직 지원하지 않아요.'),
-          if (consent)
+          if (withdrawalPending) ...[
+            const Text('수집이 중지되었어요. 서버에 동의 철회 요청을 보내야 해요.'),
             OutlinedButton(
               onPressed: busy
                   ? null
-                  : () => _perform(() async {
-                      await widget.connection.put('me/consent', {
-                        'version': 'v1',
-                        'scopes': ['usage'],
-                        'enabled': false,
-                      });
-                      consent = false;
-                    }),
+                  : () => _perform(() => _sendWithdrawal(begin: false)),
+              child: const Text('동의 철회 요청 다시 보내기'),
+            ),
+          ] else if (consent) ...[
+            if (supportsUsage) ...[
+              const Text('최근 7일 동안 기기에서 확인된 앱 이용 통계를 보낼 수 있어요.'),
+              if (!usageAccess)
+                OutlinedButton(
+                  onPressed: busy ? null : _openUsageSettings,
+                  child: const Text('사용정보 접근 설정'),
+                )
+              else
+                FilledButton(
+                  onPressed: busy || sending ? null : _sendUsage,
+                  child: Text(sending ? '이용 기록 보내는 중…' : '이용 기록 보내기'),
+                ),
+              if (uploadMessage != null) Text(uploadMessage!),
+            ] else if (bridge.isAndroid)
+              const Text('기기에서 사용정보 조회 상태를 확인할 수 없어요.')
+            else
+              const Text('앱 이용 기록 전송은 Android 기기에서 지원해요.'),
+            OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () => _perform(() => _changeConsent(false)),
               child: const Text('수집 동의 철회'),
-            )
-          else ...[
+            ),
+          ] else ...[
             const Text('수집 동의를 철회했어요.'),
             const Text('다시 동의하면 앱별 사용시간과 날짜를 수집할 수 있어요.'),
             OutlinedButton(
               onPressed: busy
                   ? null
-                  : () => _perform(() async {
-                      await widget.connection.put('me/consent', {
-                        'version': 'v1',
-                        'scopes': ['usage'],
-                        'enabled': true,
-                      });
-                      consent = true;
-                    }),
+                  : () => _perform(() => _changeConsent(true)),
               child: const Text('수집 동의 다시 설정'),
             ),
           ],

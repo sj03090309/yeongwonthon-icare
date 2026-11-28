@@ -16,9 +16,8 @@ go run ./cmd/server
 데이터베이스 경로는 `ICARE_DB_PATH`로 설정할 수 있습니다.
 데모 세션은 기본적으로 꺼져 있으며 폐쇄된 테스트 환경에서만
 `ICARE_DEMO_ENABLED=true`와 `ICARE_DEMO_ACCESS_CODE`를 함께 설정합니다.
-AI 연동은 보류 중이며 서버는 규칙 기반 리포트를 사용합니다. 기존 Gemini 관련
-코드는 보존되어 있으나 서버 실행 시 연결되지 않습니다. Claude Code 토큰 기반
-연동은 추후 검토할 구상이며, 지원 여부와 인증 방식은 아직 확인하지 않았습니다.
+기본 리포트는 규칙 기반입니다. 로컬 개발 중에는
+[`ICARE_AI_PROVIDER=codex`](#로컬-codex-연동)로 보호자에게 보여 줄 질문을 Codex로 생성할 수 있습니다.
 현재 구체적인 앱 주제 목록은
 Minecraft만 포함하며, 확인되지 않은 앱은 일반 분류로 처리합니다.
 같은 일반 분류에 속하는 앱은 하나의 관심사로 집계합니다. 관심사 순위와
@@ -36,6 +35,28 @@ $env:ICARE_DEMO_ENABLED = 'true'
 $env:ICARE_DEMO_ACCESS_CODE = '<로컬 테스트 전용 코드>'
 go run ./cmd/server
 ```
+
+## 로컬 Codex 연동
+
+서버를 실행하는 macOS 계정에서 Codex CLI를 설치하고 ChatGPT로 로그인합니다.
+기존 로그인이 있다면 `codex login status`로 확인합니다. 로그인할 때는
+`codex login`의 ChatGPT 로그인 흐름을 사용합니다. 토큰은 Codex가 관리합니다.
+[Codex 인증 안내](https://learn.chatgpt.com/docs/auth)
+
+저장소 루트에서 관리자 웹, 부모 앱과 Go API를 함께 실행합니다.
+
+```sh
+ICARE_AI_PROVIDER=codex ./tool/run_admin.sh --local
+```
+
+Go API만 띄울 때는 `server`에서 `ICARE_AI_PROVIDER=codex go run ./cmd/server`를 실행합니다.
+Codex가 PATH에 없다면 `ICARE_CODEX_BIN`에 실행 파일 경로를 지정합니다.
+`ICARE_CODEX_MODEL`은 선택 사항입니다. 이 모드는 루프백에서 제공하며,
+관리자 실행 스크립트에서는 `--local`과 `--demo`에서 사용할 수 있습니다.
+
+Codex는 서비스가 정의한 고정 주제 목록으로 한국어 질문을 만듭니다.
+서버에서 관심사에 맞는 질문을 골라 새 리포트나 갱신된 리포트의 ‘오늘 건넬 질문’에 표시합니다.
+가족과 기기 식별자, 사용 기록은 아이케어 앱과 서버에서 처리합니다. Codex 호출에 실패하면 기존 규칙 기반 질문을 제공합니다.
 
 ## P0 API
 
@@ -98,6 +119,6 @@ IANA `timeZone`을 사용합니다. 사용량 행의 `localDate`는 해당 시�
 
 사용량 업로드 시 리포트 갱신 작업을 등록하며, 서버 재시작 시 대기 중인 작업을
 다시 처리합니다. 늦게 도착한 과거 기록이 기존 리포트 기간에 영향을 주면
-최신 기간을 유지한 채 다시 계산합니다. 인증은 해커톤의 제한된 테스트 환경용이고
-클라이언트 통합 검증은 아직 완료되지 않았습니다. 공개 서비스나 실사용 데이터에
-사용하지 마세요.
+최신 기간을 유지한 채 다시 계산합니다. 인증과 앱 연동은 해커톤의 제한된
+테스트 환경을 대상으로 합니다. 검증에는 합성 데이터나 동의한 성인의 테스트
+단말을 사용합니다.
