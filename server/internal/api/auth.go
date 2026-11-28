@@ -262,6 +262,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes,
+	writeJSON(w, 200, map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes, "serverTimeUtcMs": time.Now().UnixMilli(),
 		"children": children, "capabilities": map[string]any{"usageCollectionConsent": usageConsent, "usageGoalEnforcement": "unsupported"}})
 }

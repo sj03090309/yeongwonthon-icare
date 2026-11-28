@@ -175,6 +175,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     });
     try {
       final me = await widget.connection.profile();
+      final sinceProfile = Stopwatch()..start();
       if (!current()) return;
       if (account != widget.connection.activityScope) return;
       if (me['family'] == null ||
@@ -202,8 +203,15 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       if (periods.isEmpty || zone is! String) {
         throw const FormatException('Usage period unavailable');
       }
+      final deviceEndMs = (periods.last as Map)['toUtcMs'] as int;
+      final serverTime = me['serverTimeUtcMs'];
+      // Receipt is later than the server timestamp, so monotonic elapsed time
+      // advances the trusted bound conservatively even when the device is fast.
+      final serverBoundMs = serverTime is int
+          ? serverTime + sinceProfile.elapsedMilliseconds
+          : deviceEndMs;
       final end = DateTime.fromMillisecondsSinceEpoch(
-        (periods.last as Map)['toUtcMs'] as int,
+        serverBoundMs < deviceEndMs ? serverBoundMs : deviceEndMs,
         isUtc: true,
       );
       final midnight = DateTime.fromMillisecondsSinceEpoch(
@@ -212,6 +220,10 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       );
       final earliest = end.subtract(const Duration(days: 7));
       final start = midnight.isBefore(earliest) ? earliest : midnight;
+      if (!start.isBefore(end)) {
+        uploadMessage = '기기 시간과 날짜를 확인한 뒤 다시 시도하세요.';
+        return;
+      }
       final result = await bridge.queryDailyUsage(
         fromUtcMs: start.millisecondsSinceEpoch,
         toUtcMs: end.millisecondsSinceEpoch,

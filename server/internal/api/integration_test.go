@@ -79,6 +79,12 @@ func TestHTTPFamilyToReportFlow(t *testing.T) {
 	if status != 200 || !ok || len(children) != 1 || children[0].(map[string]any)["id"] != childID {
 		t.Fatalf("parent children: %d %v", status, me)
 	}
+	beforeProfile := time.Now().UnixMilli()
+	status, childProfile := call(http.MethodGet, "/v1/me", child, nil)
+	serverTime, ok := childProfile["serverTimeUtcMs"].(float64)
+	if status != http.StatusOK || !ok || serverTime < float64(beforeProfile) || serverTime > float64(time.Now().UnixMilli()) {
+		t.Fatalf("child profile server clock: status %d, time %v", status, childProfile["serverTimeUtcMs"])
+	}
 	goalPath := "/v1/children/" + childID + "/usage-goals"
 	status, saved := call(http.MethodPut, goalPath, parent, map[string]any{"appKey": "game", "dailyLimitMs": 3600000})
 	if status != 200 || saved["enforced"] != false {
