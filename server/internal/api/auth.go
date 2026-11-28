@@ -240,17 +240,21 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	children := []map[string]string{}
 	if u.Role == "parent" && familyID != "" {
-		rows, err := s.db.QueryContext(r.Context(), "SELECT user_id FROM family_members WHERE family_id=? AND role='child' ORDER BY user_id", familyID)
+		rows, err := s.db.QueryContext(r.Context(), "SELECT m.user_id, COALESCE(p.display_name, '') FROM family_members m LEFT JOIN child_profiles p ON p.child_id=m.user_id WHERE m.family_id=? AND m.role='child' ORDER BY m.user_id", familyID)
 		if err != nil {
 			writeError(w, 500, "INTERNAL_ERROR")
 			return
 		}
 		for rows.Next() {
-			var id string
-			if err = rows.Scan(&id); err != nil {
+			var id, displayName string
+			if err = rows.Scan(&id, &displayName); err != nil {
 				break
 			}
-			children = append(children, map[string]string{"id": id})
+			child := map[string]string{"id": id}
+			if displayName != "" {
+				child["displayName"] = displayName
+			}
+			children = append(children, child)
 		}
 		if err == nil {
 			err = rows.Err()
