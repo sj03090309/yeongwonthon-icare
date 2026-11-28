@@ -2,15 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
 import '../../platform/device_bridge.dart';
 import 'community_post_page.dart';
 import 'design.dart';
 import 'session_store.dart';
+import '../../platform/child_collection_control.dart';
+import '../../platform/collection_bridge.dart';
 
 typedef _Json = Map<String, dynamic>;
 
@@ -20,66 +23,143 @@ class CommunityConnection extends ChangeNotifier {
     http.Client? client,
     this.sessionStore,
     this.role = 'parent',
+    ChildCollectionControl? collectionControl,
   }) : assert(role == 'parent' || role == 'child'),
        base = Uri.base.resolve(baseUrl),
+       collectionControl =
+           collectionControl ??
+           (role == 'child' &&
+                   sessionStore is SecureSessionStore &&
+                   !kIsWeb &&
+                   defaultTargetPlatform == TargetPlatform.android
+               ? ChildCollectionControl(
+                   (child, scope) =>
+                       CollectionBridge(baseUrl, child, scope: scope),
+                 )
+               : null),
        _client = client ?? http.Client();
 
   final Uri base;
   final http.Client _client;
   final SessionStore? sessionStore;
   final String role;
+  final ChildCollectionControl? collectionControl;
   String _deviceKey = _testDeviceKey();
   String? _token, supportId;
   bool _closed = false;
   Future<void>? _restoration;
 
-  Future<Map<String, dynamic>> get(String path) => _request(path);
-  Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
-      _request(path, body: body, method: 'PUT');
+  Future<Map<String, dynamic>> get(String path) async {
+    final generation = collectionControl?.generation;
+    final result = await _request(path);
+    if (path == 'me') await _syncCollection(result, generation: generation);
+    return result;
+  }
+
+  Future<Map<String, dynamic>> put(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final control = collectionControl,
+        child = supportId,
+        token = _token,
+        scope = activityScope;
+    if (path == 'me/consent' &&
+        control != null &&
+        child != null &&
+        token != null &&
+        scope != null) {
+      if (body['enabled'] == false) {
+        await control.withdraw(child, scope, token);
+        return {'activeScopes': <String>[]};
+      }
+      if (body['enabled'] == true) {
+        await control.beforeConsentEnable(child, scope, token);
+      }
+    }
+    final result = await _request(path, body: body, method: 'PUT');
+    if (path == 'me/consent' && body['enabled'] == true && control != null) {
+      await get('me');
+    }
+    return result;
+  }
 
   String newConsentIntentKey() => _testDeviceKey();
 
   Future<Map<String, dynamic>> setUsageConsent(
     bool enabled, {
     String? idempotencyKey,
-  }) => _request(
-    'me/consent',
-    body: {
-      'version': 'v1',
-      'scopes': ['usage'],
-      'enabled': enabled,
-    },
-    method: 'PUT',
-    idempotencyKey: idempotencyKey,
-  );
+  }) async {
+    final control = collectionControl,
+        child = supportId,
+        token = _token,
+        scope = activityScope;
+    if (!enabled &&
+        control != null &&
+        child != null &&
+        token != null &&
+        scope != null) {
+      await control.withdraw(child, scope, token);
+      return {'activeScopes': <String>[]};
+    }
+    if (enabled &&
+        control != null &&
+        child != null &&
+        token != null &&
+        scope != null) {
+      await control.beforeConsentEnable(child, scope, token);
+    }
+    final result = await _request(
+      'me/consent',
+      body: {
+        'version': 'v1',
+        'scopes': ['usage'],
+        'enabled': enabled,
+      },
+      method: 'PUT',
+      idempotencyKey: idempotencyKey,
+    );
+    if (enabled && control != null) await get('me');
+    return result;
+  }
 
   String? get activityScope {
     final account = supportId;
     if (_closed || role != 'child' || account == null || _token == null) {
       return null;
     }
-    return sha256
-        .convert(utf8.encode(jsonEncode([base.origin, account, _deviceKey])))
-        .toString();
+    return CollectionBridge.scopeFor(base.toString(), account, _deviceKey);
   }
 
   Future<String> withdrawActivityConsent(
     DeviceBridge bridge, {
     required bool begin,
-  }) {
+  }) async {
     final account = supportId;
     final token = _token;
     final scope = activityScope;
     if (account == null || token == null || scope == null) {
       throw const _CommunityError('세션이 변경되었어요. 다시 로그인하세요.');
     }
-    return bridge.withdrawActivityConsent(
+    if (begin && collectionControl != null) {
+      return collectionControl!.withdraw(account, scope, token);
+    }
+    final result = await bridge.withdrawActivityConsent(
       scope: scope,
       origin: base.origin,
       token: token,
       childId: account,
       begin: begin,
     );
+    if (begin) {
+      await collectionControl?.sync(account, scope, {
+        'role': 'child',
+        'id': account,
+        'family': null,
+        'scopes': <String>[],
+      });
+    }
+    return result;
   }
 
   Future<int> sendActivity(
@@ -105,15 +185,34 @@ class CommunityConnection extends ChangeNotifier {
     String code, {
     required bool usageConsent,
     String displayName = '',
-  }) => _request(
-    'families/join',
-    body: {
-      'code': code,
-      'consentVersion': 'v1',
-      'scopes': usageConsent ? ['usage'] : <String>[],
-      if (displayName.isNotEmpty) 'displayName': displayName,
-    },
-  );
+  }) async {
+    final result = await _request(
+      'families/join',
+      body: {
+        'code': code,
+        'consentVersion': 'v1',
+        'scopes': usageConsent ? ['usage'] : <String>[],
+        if (displayName.isNotEmpty) 'displayName': displayName,
+      },
+    );
+    if (collectionControl != null) await get('me');
+    return result;
+  }
+
+  Future<void> _syncCollection(
+    Map<String, dynamic> profile, {
+    int? generation,
+  }) async {
+    final child = supportId, scope = activityScope;
+    if (role == 'child' && child != null && scope != null) {
+      await collectionControl?.sync(
+        child,
+        scope,
+        profile,
+        generation: generation,
+      );
+    }
+  }
 
   Future<void> restore() => _restoration ??= _restore();
   Future<void> _restore() async {
@@ -128,6 +227,7 @@ class CommunityConnection extends ChangeNotifier {
       final token = saved['token'];
       if (token is! String || token.isEmpty) return;
       _token = token;
+      final generation = collectionControl?.generation;
       final me = await _request('me');
       if (_closed) return;
       if (me['role'] != role || me['id'] is! String) {
@@ -135,7 +235,17 @@ class CommunityConnection extends ChangeNotifier {
         return;
       }
       supportId = me['id'] as String;
+      if (saved['id'] != supportId) {
+        await sessionStore?.write(
+          jsonEncode({'token': token, 'device': _deviceKey, 'id': supportId}),
+        );
+      }
       notifyListeners();
+      try {
+        await _syncCollection(me, generation: generation);
+      } catch (_) {
+        /* Session remains valid if scheduling fails. */
+      }
     } catch (_) {
       _token = null;
     }
@@ -216,7 +326,7 @@ class CommunityConnection extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> profile() => _request('me');
+  Future<Map<String, dynamic>> profile() => get('me');
 
   Future<Map<String, dynamic>> latestReport(String child) => _request(
     'children/${Uri.encodeComponent(child)}/reports/latest',
@@ -255,7 +365,7 @@ class CommunityConnection extends ChangeNotifier {
     final token = result['token'] as String;
     final id = result['user']['id'] as String;
     await sessionStore?.write(
-      jsonEncode({'token': token, 'device': _deviceKey}),
+      jsonEncode({'token': token, 'device': _deviceKey, 'id': id}),
     );
     if (_closed) return;
     _token = token;

@@ -5,6 +5,31 @@ import 'package:icare_home/platform/device_bridge.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('collection status reads the selected child queue', () async {
+    const collection = MethodChannel('icare/collection');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(collection, (call) async {
+          expect(call.method, 'status');
+          expect(call.arguments, {
+            'base': 'https://example.test',
+            'childId': 'child', 'scope': 'scope',
+          });
+          return {
+            'enabled': true,
+            'pendingBatches': 2,
+            'withdrawalPending': false,
+          };
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(collection, null),
+    );
+    final status = await DeviceBridge(android: true)
+        .getCollectionStatus(base: 'https://example.test', childId: 'child', scope: 'scope');
+    expect(status['enabled'], true);
+    expect(status['pendingBatches'], 2);
+  });
+
   test('collection periods retain native timezone and boundaries', () async {
     const channel = MethodChannel('icare/device/v1');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
