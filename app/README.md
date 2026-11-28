@@ -1,6 +1,6 @@
 # 아이케어 부모 앱
 
-Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/a81f03d441bb48e67b587623982c30babe3f4770/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
+Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
 
 ## 화면 동작
 
