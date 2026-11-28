@@ -59,4 +59,51 @@ void main() {
     expect(expired, true);
     expect(paths, ['/v1/admin/session', '/v1/admin/users']);
   });
+
+  test('HTML 인증 오류도 만료 처리하고 이전 세션의 늦은 응답은 무시한다', () async {
+    final oldResponse = Completer<http.Response>();
+    final requestStarted = Completer<void>();
+    final client = MockClient((r) async {
+      switch (r.url.path) {
+        case '/v1/admin/session':
+          return json(200, {'authenticated': true, 'operator': '운영자'});
+        case '/v1/admin/login':
+          return json(200, {'authenticated': true, 'operator': '운영자'});
+        case '/v1/admin/users':
+          requestStarted.complete();
+          return oldResponse.future;
+        default:
+          return http.Response('<h1>Unauthorized</h1>', 401);
+      }
+    });
+    addTearDown(client.close);
+    final api = ConsoleApi(client: client, origin: base);
+    var expirations = 0;
+    api.onExpired = () => expirations++;
+    await api.openWorkspace();
+    final oldRequest = expectLater(
+      api.call('users'),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)),
+    );
+    await requestStarted.future;
+    await expectLater(
+      api.call('overview'),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)),
+    );
+    expect(expirations, 1);
+    await api.call('login', method: 'POST');
+    oldResponse.complete(json(401, {'error': '이전 요청'}));
+    await oldRequest;
+    expect(expirations, 1);
+  });
+
+  test('객체가 아닌 성공 응답은 읽을 수 없는 응답으로 처리한다', () async {
+    final client = MockClient((r) async => http.Response('[]', 200));
+    addTearDown(client.close);
+    final api = ConsoleApi(client: client, origin: base);
+    await expectLater(
+      api.call('overview'),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 0)),
+    );
+  });
 }

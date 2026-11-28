@@ -22,7 +22,7 @@ void main() {
           },
           '/v1/me' => {'family': null},
           '/v1/families' => {'familyId': 'family'},
-          '/v1/families/family/invites' => {'code': 'ABC123'},
+          '/v1/families/family/invites' => {'code': 'ABC123', 'expiresAt': '2026-11-29T12:00:00Z'},
           _ => throw StateError('unexpected path ${request.url}'),
         };
         return http.Response(jsonEncode(payload), 200);
@@ -35,7 +35,7 @@ void main() {
         home: Scaffold(body: ParentAccount(connection: connection)),
       ),
     );
-    await tester.tap(find.text('가족 연결 코드 만들기'));
+    await tester.tap(find.text('자녀 연결 코드 발급'));
     await tester.pumpAndSettle();
     expect(find.text('ABC123'), findsOneWidget);
     expect(calls, contains('POST /v1/families/family/invites'));

@@ -51,14 +51,19 @@ class _HomeBodyState extends State<HomeBody> {
           controller: _video,
         ),
         const SizedBox(height: 14),
-        const _ConversationCard(),
+        ConversationCard(
+          question: Topic.game.question,
+          displayText: Topic.game.question.replaceFirst(' ', '\n'),
+        ),
       ],
     );
   }
 }
 
-class _ConversationCard extends StatelessWidget {
-  const _ConversationCard();
+class ConversationCard extends StatelessWidget {
+  const ConversationCard({super.key, required this.question, this.displayText});
+  final String question;
+  final String? displayText;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -98,8 +103,8 @@ class _ConversationCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '“${Topic.game.question.replaceFirst(' ', '\n')}”',
-            semanticsLabel: Topic.game.question,
+            '“${displayText ?? question}”',
+            semanticsLabel: question,
             style: lettering(
               21,
               color: Palette.conversationInk,

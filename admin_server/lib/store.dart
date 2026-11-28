@@ -12,12 +12,17 @@ class ApiError implements Exception {
 
 class Store {
   final Database db;
-  Store(String path, String schemaPath) : db = sqlite3.open(path) {
+  Store(String path, String schemaPath, {void Function(Store)? initialize})
+    : db = sqlite3.open(path) {
     try {
       db.execute('PRAGMA busy_timeout=5000');
       db.execute('PRAGMA foreign_keys=ON');
+      final schema = File(schemaPath).readAsStringSync();
+      transaction(() {
+        db.execute(schema);
+        initialize?.call(this);
+      });
       db.execute('PRAGMA journal_mode=WAL');
-      db.execute(File(schemaPath).readAsStringSync());
     } catch (_) {
       db.close();
       rethrow;
@@ -46,7 +51,12 @@ class Store {
       i.source,m.category,m.created_at AS createdAt,m.status
     FROM moderation_reports m JOIN community_items i ON i.id=m.item_id
     LEFT JOIN community_items p ON p.id=i.parent_id''';
-  Json overview(int days, String source) => transaction(() {
+  Json overview(
+    int days,
+    String source, {
+    String errorKind = '',
+    String errorCode = '',
+  }) => transaction(() {
     final now = DateTime.now().millisecondsSinceEpoch;
     final endDay = (now + kstMs) ~/ dayMs, firstDay = endDay - days + 1;
     final from = firstDay * dayMs - kstMs;
@@ -61,10 +71,12 @@ class Store {
     );
     final groups = rows(
       '''SELECT CAST((at_ms+?)/? AS INTEGER) AS day,kind,outcome,count(*) AS n
-      FROM ops_events WHERE source=? AND at_ms BETWEEN ? AND ? GROUP BY day,kind,outcome''',
+      FROM ops_events
+      WHERE source=? AND kind IN ('upload','report') AND at_ms BETWEEN ? AND ?
+      GROUP BY day,kind,outcome''',
       [kstMs, dayMs, source, from, now],
     );
-    int attempts = 0,
+    int uploadSuccesses = 0,
         uploadErrors = 0,
         reportErrors = 0,
         complete = 0,
@@ -74,12 +86,13 @@ class Store {
     for (final g in groups) {
       final bin = bins[(g['day'] as int) - firstDay], n = g['n'] as int;
       if (g['kind'] == 'upload') {
-        attempts += n;
-        if (g['outcome'] == 'ok') {
-          bin['uploads'] += n;
-        } else {
-          uploadErrors += n;
-          bin['errors'] += n;
+        switch (g['outcome']) {
+          case 'ok':
+            uploadSuccesses += n;
+            bin['uploads'] += n;
+          case 'error':
+            uploadErrors += n;
+            bin['errors'] += n;
         }
       } else {
         switch (g['outcome']) {
@@ -101,8 +114,8 @@ class Store {
     final last = rows(
       '''SELECT MAX(CASE WHEN kind='upload' AND outcome='ok' THEN at_ms END) AS lastUpload,
       MAX(CASE WHEN kind='report' AND outcome IN ('ok','rules') THEN at_ms END) AS lastReport
-      FROM ops_events WHERE source=?''',
-      [source],
+      FROM ops_events WHERE source=? AND at_ms<=?''',
+      [source, now],
     ).single;
     final accounts = rows(
       """SELECT COUNT(*) AS members,COUNT(CASE WHEN role='parent' THEN 1 END) AS parents,
@@ -111,10 +124,24 @@ class Store {
     final reviewQueue = rows(
       "$_reportSelect WHERE m.status='pending' ORDER BY m.created_at,m.id LIMIT 4",
     );
+    final errorGroups = rows(
+      '''SELECT kind,code,count(*) AS n,max(at_ms) AS lastAt FROM ops_events
+      WHERE source=? AND kind IN ('upload','report') AND outcome='error' AND at_ms BETWEEN ? AND ?
+      GROUP BY kind,code ORDER BY lastAt DESC,kind,code''',
+      [source, from, now],
+    );
+    final matchingErrors = errorGroups
+        .where(
+          (g) =>
+              (errorKind.isEmpty || g['kind'] == errorKind) &&
+              (errorCode.isEmpty || g['code'] == errorCode),
+        )
+        .fold<int>(0, (total, g) => total + (g['n'] as int));
     return {
       ...accounts,
       ...last,
       'asOf': now,
+      'periodStart': from,
       'days': days,
       'source': source,
       'series': bins,
@@ -130,7 +157,8 @@ class Store {
           ? null
           : reviewQueue.first['createdAt'],
       'reviewQueue': reviewQueue,
-      'attempts': attempts,
+      'attempts': uploadSuccesses + uploadErrors,
+      'uploadSuccesses': uploadSuccesses,
       'uploadErrors': uploadErrors,
       'reportErrors': reportErrors,
       'completed': complete,
@@ -141,18 +169,21 @@ class Store {
         "SELECT count(*) FROM report_jobs WHERE source=? AND status='pending'",
         [source],
       ),
+      'consentRevocations': count(
+        """SELECT count(*) FROM ops_events WHERE source='shared' AND kind='consent'
+        AND outcome='revoked' AND at_ms BETWEEN ? AND ?""",
+        [from, now],
+      ),
       'recentReports': rows(
         "$_reportSelect WHERE m.status='pending' ORDER BY m.created_at DESC,m.id LIMIT 4",
       ),
-      'errorGroups': rows(
-        '''SELECT kind,code,count(*) AS n,max(at_ms) AS lastAt FROM ops_events
-        WHERE source=? AND outcome='error' AND at_ms BETWEEN ? AND ? GROUP BY kind,code ORDER BY lastAt DESC''',
-        [source, from, now],
-      ),
+      'errorGroups': errorGroups,
+      'matchingErrors': matchingErrors,
       'recentErrors': rows(
         '''SELECT kind,code,at_ms AS atMs,request_id AS requestId FROM ops_events
-        WHERE source=? AND outcome='error' AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC,id DESC LIMIT 30''',
-        [source, from, now],
+        WHERE source=? AND kind IN ('upload','report') AND outcome='error' AND at_ms BETWEEN ? AND ?
+        AND (?='' OR kind=?) AND (?='' OR code=?) ORDER BY at_ms DESC,id DESC LIMIT 30''',
+        [source, from, now, errorKind, errorKind, errorCode, errorCode],
       ),
     };
   }, write: false);
@@ -217,9 +248,20 @@ class Store {
     String operator,
   ) => transaction(() {
     final old = member(id);
-    if (old['status'] == status) return old;
-    if (old['revision'] != revision)
+    if (old['revision'] != revision) {
+      final history = old['history'] as List<Json>;
+      if (old['revision'] == revision + 1 &&
+          old['status'] == status &&
+          history.isNotEmpty &&
+          history.first['action'] == status &&
+          history.first['reason'] == reason &&
+          history.first['operator'] == operator) {
+        return old;
+      }
       throw const ApiError(409, '다른 조치가 먼저 적용되었습니다. 새로고침 후 확인해 주세요.');
+    }
+    if (old['status'] == status)
+      throw const ApiError(409, '이미 같은 상태입니다. 회원 이력을 확인해 주세요.');
     db.execute(
       '''INSERT INTO member_state(user_id,status,revision) VALUES(?,?,1)
       ON CONFLICT(user_id) DO UPDATE SET status=excluded.status,revision=member_state.revision+1''',
@@ -269,7 +311,11 @@ class Store {
   Json decide(String id, String decision, String note, String operator) =>
       transaction(() {
         final old = caseDetail(id);
-        if (old['status'] == decision) return old;
+        if (old['status'] == decision &&
+            old['decisionNote'] == note &&
+            old['handledBy'] == operator) {
+          return old;
+        }
         if (old['status'] != 'pending')
           throw const ApiError(409, '이미 처리한 신고입니다.');
         if (decision == 'kept' && old['hidden'] == 1)

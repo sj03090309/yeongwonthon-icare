@@ -31,6 +31,7 @@ class UsageBatchBuilder {
     required DateTime fromUtc,
     required DateTime toUtc,
     required String timeZone,
+    required String quality,
     required List<Map<String, dynamic>> rows,
   }) {
     final from = fromUtc.toUtc();
@@ -40,6 +41,7 @@ class UsageBatchBuilder {
         consentVersion.isEmpty ||
         consentVersion.length > 100 ||
         !const {'live', 'synthetic'}.contains(source) ||
+        !const {'estimated', 'partial'}.contains(quality) ||
         timeZone.isEmpty ||
         !from.isBefore(to) ||
         to.difference(from) > const Duration(days: 7)) {
@@ -91,7 +93,7 @@ class UsageBatchBuilder {
       final id = sha256
           .convert(utf8.encode(jsonEncode([deviceId, source, key])))
           .toString();
-      usage.add(group.toJson(id));
+      usage.add(group.toJson(id, quality));
     }
     final payload = <String, dynamic>{
       'deviceId': deviceId,
@@ -164,7 +166,7 @@ class _Group {
     }
   }
 
-  Map<String, dynamic> toJson(String id) => {
+  Map<String, dynamic> toJson(String id, String quality) => {
     'id': id,
     'localDate': date,
     if (app != null) 'appKey': app!.label,
@@ -173,6 +175,6 @@ class _Group {
     'sessionCount': sessionsKnown ? sessions : null,
     'nightDurationMs': nightKnown ? night : null,
     if (bandsKnown) 'timeBands': bands,
-    'quality': 'estimated',
+    'quality': quality,
   };
 }

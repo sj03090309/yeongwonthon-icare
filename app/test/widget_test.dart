@@ -17,7 +17,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 724);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     void expectSelected(String active) {
@@ -76,7 +76,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
     final game = find.text('마인크래프트');
     final question = find.textContaining('어떤 걸 만들어 보고 싶어?');
@@ -108,7 +108,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 430);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     double offset() => tester
@@ -133,7 +133,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('디자인 변경'), findsNothing);
@@ -204,6 +204,14 @@ void main() {
     expect(find.text('사용관리'), findsNothing);
     await tester.tap(find.text('이틀간의 이용 기록'));
     await tester.pumpAndSettle();
+    expect(find.text('날짜별 이용 기록'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('기록된 이용시간 2시간'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('이틀간의 이용 기록'), findsOneWidget);
+    await tester.tap(find.text('마인크래프트'));
+    await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
     expect(find.text('함께할 활동'), findsOneWidget);
@@ -221,7 +229,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     await tester.tapAt(tester.getCenter(tabWithLabel('커뮤니티')));

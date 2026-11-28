@@ -141,17 +141,18 @@ class _SessionGateState extends State<SessionGate> {
   late final SemanticsHandle accessibility;
   final api = ConsoleApi();
   bool booting = true, demo = false, totp = false, ready = false;
+  bool signingOut = false;
   String? operator, problem;
   @override
   void initState() {
     super.initState();
     accessibility = SemanticsBinding.instance.ensureSemantics();
     api.onExpired = () {
-      if (mounted) {
-        setState(() {
-          operator = null;
-          problem = '세션이 만료되었습니다. 다시 로그인해 주세요.';
-        });
+      if (mounted && operator != null) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        ScaffoldMessenger.of(context).clearSnackBars();
+        operator = null;
+        unawaited(start(expired: true));
       }
     };
     start();
@@ -165,18 +166,22 @@ class _SessionGateState extends State<SessionGate> {
     super.dispose();
   }
 
-  Future<void> start() async {
+  Future<void> start({bool expired = false}) async {
     setState(() {
       booting = true;
+      ready = false;
       problem = null;
     });
     try {
       final s = await api.openWorkspace();
-      demo = s['demo'] == true;
-      totp = s['totp'] == true;
       if (mounted) {
         setState(() {
-          operator = s['operator'];
+          demo = s['demo'] == true;
+          totp = s['totp'] == true;
+          operator = s['authenticated'] == true ? s['operator'] : null;
+          if (expired && operator == null) {
+            problem = '세션이 만료되었습니다. 다시 로그인해 주세요.';
+          }
           ready = true;
         });
       }
@@ -188,10 +193,14 @@ class _SessionGateState extends State<SessionGate> {
   }
 
   Future<void> signout() async {
+    if (signingOut) return;
+    setState(() => signingOut = true);
     try {
       await api.call('logout', method: 'POST', body: {});
       if (mounted) {
-        widget.navigate(0);
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        ScaffoldMessenger.of(context).clearSnackBars();
+        Router.neglect(context, () => widget.navigate(0));
         setState(() {
           operator = null;
           problem = null;
@@ -202,13 +211,15 @@ class _SessionGateState extends State<SessionGate> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.toString())));
       }
+    } finally {
+      if (mounted) setState(() => signingOut = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (booting) return Scaffold(body: Center(child: waiting()));
-    if (!ready || (demo && operator == null)) {
+    if (!ready || (api.quickSession && operator == null)) {
       return Scaffold(
         body: Center(
           child: MessageBox(problem ?? '콘솔을 여는 중입니다.', retry: start),
@@ -231,7 +242,7 @@ class _SessionGateState extends State<SessionGate> {
       navigate: widget.navigate,
       api: api,
       demo: demo,
-      logout: demo ? null : signout,
+      logout: signingOut ? null : signout,
     );
   }
 }
@@ -268,6 +279,15 @@ class _LoginState extends State<Login> {
 
   Future<void> signIn() async {
     if (busy) return;
+    final username = user.text.trim(), code = otp.text.trim();
+    if (username.isEmpty || password.text.isEmpty) {
+      setState(() => error = '운영자 ID와 비밀번호를 입력해 주세요.');
+      return;
+    }
+    if (widget.totp && !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      setState(() => error = '인증 앱의 6자리 코드를 입력해 주세요.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -276,13 +296,13 @@ class _LoginState extends State<Login> {
       final session = await widget.api.call(
         'login',
         method: 'POST',
-        body: {
-          'username': user.text.trim(),
-          'password': password.text,
-          'otp': otp.text.trim(),
-        },
+        body: {'username': username, 'password': password.text, 'otp': code},
       );
-      if (mounted) widget.onSigned(session['operator'] as String);
+      final operator = session['operator'];
+      if (session['authenticated'] != true || operator is! String) {
+        throw const ApiFailure(0, '서버에서 로그인 상태를 확인할 수 없습니다.');
+      }
+      if (mounted) widget.onSigned(operator);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -313,6 +333,7 @@ class _LoginState extends State<Login> {
                     TextField(
                       controller: user,
                       autofillHints: const [AutofillHints.username],
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(labelText: '운영자 ID'),
                     ),
                     const SizedBox(height: 12),
@@ -320,10 +341,11 @@ class _LoginState extends State<Login> {
                       controller: password,
                       obscureText: true,
                       autofillHints: const [AutofillHints.password],
+                      textInputAction: widget.totp
+                          ? TextInputAction.next
+                          : TextInputAction.done,
                       decoration: const InputDecoration(labelText: '비밀번호'),
-                      onSubmitted: (_) {
-                        if (!widget.totp) signIn();
-                      },
+                      onSubmitted: widget.totp ? null : (_) => signIn(),
                     ),
                     if (widget.totp) ...[
                       const SizedBox(height: 12),
@@ -339,10 +361,17 @@ class _LoginState extends State<Login> {
                     if (error ?? widget.message case final message?)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(message, style: font(13, c: critical)),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(message, style: font(13, c: critical)),
+                        ),
                       ),
                     const SizedBox(height: 18),
-                    Act('로그인', filled: true, onTap: busy ? null : signIn),
+                    Act(
+                      busy ? '로그인 중' : '로그인',
+                      filled: true,
+                      onTap: busy ? null : signIn,
+                    ),
                   ],
                 ),
               ),
@@ -431,8 +460,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           child: SizedBox.square(dimension: 6),
         ),
         const SizedBox(width: 6),
-        Text(widget.demo ? '로컬 시연' : '운영 환경', style: font(12, c: muted)),
-        if (widget.logout != null)
+        Text(
+          widget.demo ? '로컬 시연' : (widget.api.quickSession ? '로컬 연결' : '운영 환경'),
+          style: font(12, c: muted),
+        ),
+        if (!widget.api.quickSession)
           IconButton(
             tooltip: '로그아웃',
             onPressed: widget.logout,

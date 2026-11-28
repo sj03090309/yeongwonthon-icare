@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
+import 'demo.dart' show ConsoleMode;
 import 'store.dart';
 
 Response _json(
@@ -62,11 +63,10 @@ List<int> decodeTotp(String secret) {
   return bytes;
 }
 
-bool _validOtp(String input, List<int>? key) {
-  if (key == null) return true;
-  if (!RegExp(r'^\d{6}$').hasMatch(input)) return false;
-  final now = DateTime.now().millisecondsSinceEpoch ~/ 30000;
-  for (final counter in [now - 1, now, now + 1]) {
+int? _otpCounter(String input, List<int> key, int atMs) {
+  if (!RegExp(r'^\d{6}$').hasMatch(input)) return null;
+  final now = atMs ~/ 30000;
+  for (final counter in [now + 1, now, now - 1]) {
     final b = ByteData(8)..setUint64(0, counter);
     final digest = Hmac(sha1, key).convert(b.buffer.asUint8List()).bytes;
     final i = digest.last & 15;
@@ -75,46 +75,70 @@ bool _validOtp(String input, List<int>? key) {
         (digest[i + 1] << 16) |
         (digest[i + 2] << 8) |
         digest[i + 3];
-    if (_equal((n % 1000000).toString().padLeft(6, '0'), input)) return true;
+    if (_equal((n % 1000000).toString().padLeft(6, '0'), input)) return counter;
   }
-  return false;
+  return null;
 }
 
 class AdminApi {
   final Store store;
-  final bool demo, secureCookie;
+  final ConsoleMode mode;
+  final bool secureCookie;
+  String? get localOperator => switch (mode) {
+    ConsoleMode.demo => '시연 운영자',
+    ConsoleMode.local => '로컬 운영자',
+    ConsoleMode.live => null,
+  };
   final String username, password;
   final String? publicOrigin;
   final List<int>? totpKey;
+  late final _sessionKey = sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            mode.name,
+            username,
+            password,
+            totpKey,
+            secureCookie,
+            publicOrigin,
+          ]),
+        ),
+      )
+      .bytes;
+  late final _otpScope = _hash(jsonEncode([username, totpKey]));
   final router = Router();
   AdminApi(
     this.store, {
-    required this.demo,
+    required this.mode,
     this.username = '',
     this.password = '',
     this.secureCookie = false,
     this.publicOrigin,
     this.totpKey,
   }) {
-    router.get(
-      '/v1/admin/session',
-      (Request r) => _json({
-        'authenticated': actor(r) != null,
-        'operator': actor(r),
-        'demo': demo,
+    router.get('/v1/admin/session', (Request r) {
+      final operator = actor(r);
+      return _json({
+        'authenticated': operator != null,
+        'operator': operator,
+        'demo': mode == ConsoleMode.demo,
+        'local': mode == ConsoleMode.local,
         'totp': totpKey != null,
-      }),
-    );
+      });
+    });
     router.post('/v1/admin/login', _login);
     router.post('/v1/admin/demo-session', (Request r) {
-      if (!demo) throw const ApiError(404, '이 환경에서는 시연 계정을 사용할 수 없습니다.');
-      return _createSession('시연 운영자');
+      final operator = localOperator;
+      if (operator == null)
+        throw const ApiError(404, '이 환경에서는 로컬 세션을 사용할 수 없습니다.');
+      return store.transaction(() => _createSession(operator));
     });
     router.post('/v1/admin/logout', (Request r) {
       final cookie = _cookie(r);
       if (cookie != null)
         store.db.execute('DELETE FROM admin_sessions WHERE token_hash=?', [
-          _hash(cookie),
+          _sessionHash(cookie),
         ]);
       return _json({'ok': true}, extra: {'set-cookie': _setCookie('', 0)});
     });
@@ -124,10 +148,27 @@ class AdminApi {
       if (![7, 14, 30].contains(days))
         throw const ApiError(422, '기간을 선택해 주세요.');
       final source = _option(
-        values['source'] ?? (demo ? 'synthetic' : 'live'),
+        values['source'] ?? (mode == ConsoleMode.demo ? 'synthetic' : 'live'),
         ['synthetic', 'live', 'unknown'],
       );
-      return _json(store.overview(days!, source));
+      final errorKind = _option(values['errorKind'] ?? '', [
+        '',
+        'upload',
+        'report',
+      ]);
+      final errorCode = values['errorCode'] ?? '';
+      if (errorCode.length > 64 ||
+          !RegExp(r'^[A-Z0-9_]*$').hasMatch(errorCode)) {
+        throw const ApiError(422, '오류 유형이 올바르지 않습니다.');
+      }
+      return _json(
+        store.overview(
+          days!,
+          source,
+          errorKind: errorKind,
+          errorCode: errorCode,
+        ),
+      );
     });
     router.get('/v1/admin/users', (Request r) {
       final q = r.url.queryParameters;
@@ -198,16 +239,19 @@ class AdminApi {
     return null;
   }
 
+  String _sessionHash(String token) =>
+      Hmac(sha256, _sessionKey).convert(utf8.encode(token)).toString();
+
   String? actor(Request r) {
     final t = _cookie(r);
     if (t == null || t.isEmpty || t.length > 120) return null;
     final hits = store.rows(
       'SELECT operator FROM admin_sessions WHERE token_hash=? AND expires_ms>?',
-      [_hash(t), DateTime.now().millisecondsSinceEpoch],
+      [_sessionHash(t), DateTime.now().millisecondsSinceEpoch],
     );
     if (hits.isEmpty) return null;
     final name = hits.single['operator'] as String;
-    return name == username || (demo && name == '시연 운영자') ? name : null;
+    return name == (localOperator ?? username) ? name : null;
   }
 
   String requireActor(Request r) =>
@@ -247,45 +291,75 @@ class AdminApi {
     final token = _token(), now = DateTime.now().millisecondsSinceEpoch;
     store.db.execute('DELETE FROM admin_sessions WHERE expires_ms<=?', [now]);
     store.db.execute('INSERT INTO admin_sessions VALUES(?,?,?)', [
-      _hash(token),
+      _sessionHash(token),
       name,
       now + 8 * 3600000,
     ]);
     return _json(
-      {'authenticated': true, 'operator': name, 'demo': demo},
+      {
+        'authenticated': true,
+        'operator': name,
+        'demo': mode == ConsoleMode.demo,
+        'local': mode == ConsoleMode.local,
+      },
       extra: {'set-cookie': _setCookie(token, 8 * 3600)},
     );
   }
 
   Future<Response> _login(Request r) async {
+    if (mode != ConsoleMode.live)
+      throw const ApiError(404, '이 환경에서는 운영 계정 로그인을 사용할 수 없습니다.');
     final b = await _object(r);
     final connection =
         r.context['shelf.io.connection_info'] as HttpConnectionInfo?;
     final client = connection?.remoteAddress.address ?? 'local',
         now = DateTime.now().millisecondsSinceEpoch;
-    store.db.execute('DELETE FROM admin_login_attempts WHERE at_ms<?', [
-      now - 600000,
-    ]);
-    if (store.count(
-          'SELECT COUNT(*) FROM admin_login_attempts WHERE client=?',
-          [client],
-        ) >=
-        8)
-      throw const ApiError(429, '잠시 후 로그인을 다시 시도해 주세요.');
-    if (password.isEmpty ||
-        !_equal(b['username']?.toString() ?? '', username) ||
-        !_equal(b['password']?.toString() ?? '', password) ||
-        !_validOtp(b['otp']?.toString() ?? '', totpKey)) {
-      store.db.execute('INSERT INTO admin_login_attempts VALUES(?,?)', [
-        client,
-        now,
+    return store.transaction(() {
+      store.db.execute('DELETE FROM admin_login_attempts WHERE at_ms<?', [
+        now - 600000,
       ]);
-      throw const ApiError(401, '계정과 인증 정보를 확인해 주세요.');
-    }
-    store.db.execute('DELETE FROM admin_login_attempts WHERE client=?', [
-      client,
-    ]);
-    return _createSession(username);
+      if (store.count(
+            'SELECT COUNT(*) FROM admin_login_attempts WHERE client=?',
+            [client],
+          ) >=
+          8) {
+        return _json({'error': '잠시 후 로그인을 다시 시도해 주세요.'}, status: 429);
+      }
+      final name = b['username'], suppliedPassword = b['password'];
+      if (name is! String ||
+          suppliedPassword is! String ||
+          password.isEmpty ||
+          !_equal(name, username) ||
+          !_equal(suppliedPassword, password) ||
+          !_consumeOtp(b['otp'], now)) {
+        store.db.execute('INSERT INTO admin_login_attempts VALUES(?,?)', [
+          client,
+          now,
+        ]);
+        return _json({'error': '계정과 인증 정보를 확인해 주세요.'}, status: 401);
+      }
+      store.db.execute('DELETE FROM admin_login_attempts WHERE client=?', [
+        client,
+      ]);
+      return _createSession(username);
+    });
+  }
+
+  bool _consumeOtp(Object? input, int now) {
+    final key = totpKey;
+    if (key == null) return true;
+    if (input is! String) return false;
+    final counter = _otpCounter(input, key, now);
+    if (counter == null) return false;
+    store.db.execute(
+      '''
+      INSERT INTO admin_totp_counters(scope,counter) VALUES(?,?)
+      ON CONFLICT(scope) DO UPDATE SET counter=excluded.counter
+      WHERE excluded.counter > admin_totp_counters.counter
+    ''',
+      [_otpScope, counter],
+    );
+    return store.db.updatedRows == 1;
   }
 
   static int _offset(Map<String, String> q) {

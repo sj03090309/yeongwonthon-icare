@@ -183,8 +183,15 @@ func parentOf(ctx context.Context, tx *sql.Tx, parent, child string) (bool, erro
 }
 
 func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
-	obs := &uploadObservation{ResponseWriter: w, source: "unknown"}
-	defer s.finishUpload(obs)
+	obs := &operationResponse{ResponseWriter: w}
+	source := "unknown"
+	defer func() {
+		if obs.status >= http.StatusBadRequest {
+			s.recordOperation("upload", source, "error", obs.code, obs.requestID)
+		} else if obs.status >= http.StatusOK && obs.status < http.StatusMultipleChoices {
+			s.recordOperation("upload", source, "ok", "", "")
+		}
+	}()
 	w = obs
 	u, ok := s.role(w, r, "child")
 	if !ok {
@@ -195,7 +202,7 @@ func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if validSource(body.Source) {
-		obs.source = body.Source
+		source = body.Source
 	}
 	if !validateBatch(body) {
 		writeError(w, 422, "INVALID_REQUEST")
@@ -275,7 +282,7 @@ func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 500, "INTERNAL_ERROR")
 				return
 			}
-			if end.UnixNano() < previous.ObservedUntil {
+			if end.UnixNano() < previous.ObservedUntil || (previous.FullDay && previous.Quality == "complete" && (!fullDay || row.Quality != "complete")) {
 				ignoredOlder = true
 				continue
 			}

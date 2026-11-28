@@ -1,0 +1,56 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:icare_home/features/parent_home/community_connection.dart';
+import 'package:icare_home/features/parent_home/parent_home.dart';
+import 'package:icare_home/features/parent_home/session_store.dart';
+import 'package:material_ui/material_ui.dart';
+
+class MemoryStore implements SessionStore {
+  String? value = jsonEncode({'token': 'saved', 'device': 'ab' * 32});
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String data) async => value = data;
+  @override
+  Future<void> clear() async => value = null;
+}
+
+void main() {
+  for (final status in [200, 401, 503]) {
+    testWidgets('부모 화면 진입 시 저장된 세션을 검증한다 ($status)', (tester) async {
+      final store = MemoryStore();
+      final connection = CommunityConnection(
+        'https://example.test',
+        sessionStore: store,
+        client: MockClient((request) async {
+          expect(request.headers['authorization'], 'Bearer saved');
+          return http.Response(
+            status == 200
+                ? jsonEncode({'id': 'parent', 'role': 'parent', 'children': []})
+                : '{}',
+            status,
+          );
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ParentHome(connection: connection)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      if (status == 200) {
+        expect(connection.supportId, 'parent');
+        expect(find.text('아직 연결된 자녀가 없어요.'), findsOneWidget);
+      } else {
+        expect(connection.supportId, isNull);
+        expect(find.textContaining('로그인하면 연결한 자녀'), findsOneWidget);
+        final saved = jsonDecode(store.value!) as Map<String, dynamic>;
+        expect(saved['token'], status == 401 ? isNull : 'saved');
+        expect(saved['device'], 'ab' * 32);
+      }
+    });
+  }
+}
