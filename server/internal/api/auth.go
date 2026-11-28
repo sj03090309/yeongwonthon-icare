@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,22 +17,8 @@ import (
 	"time"
 )
 
-const schema = `
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, role TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL, revoked_at TEXT);
-CREATE TABLE IF NOT EXISTS demo_attempts (client TEXT NOT NULL, attempted_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS families (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, region_code TEXT);
-CREATE TABLE IF NOT EXISTS family_members (family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL UNIQUE REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(family_id,user_id));
-CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), issuer_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL, used_at TEXT);
-CREATE TABLE IF NOT EXISTS consents (child_id TEXT PRIMARY KEY REFERENCES users(id), family_id TEXT NOT NULL REFERENCES families(id), version TEXT NOT NULL, scopes TEXT NOT NULL, enabled INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS invite_attempts (client TEXT NOT NULL, attempted_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS activity_batches (child_id TEXT NOT NULL REFERENCES users(id), batch_id TEXT NOT NULL, payload_hash TEXT NOT NULL, received_at TEXT NOT NULL, PRIMARY KEY(child_id,batch_id));
-CREATE TABLE IF NOT EXISTS usage_daily (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, local_date TEXT NOT NULL, app_key TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(child_id,source,local_date,app_key));
-CREATE TABLE IF NOT EXISTS usage_goals (child_id TEXT NOT NULL REFERENCES users(id), app_key TEXT NOT NULL, daily_limit_ms INTEGER NOT NULL, PRIMARY KEY(child_id,app_key));
-CREATE TABLE IF NOT EXISTS reports (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, input_hash TEXT NOT NULL, report_json TEXT NOT NULL, stale INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(child_id,source));
-CREATE TABLE IF NOT EXISTS model_calls (family_id TEXT NOT NULL REFERENCES families(id), called_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS report_jobs (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, job_id TEXT NOT NULL, period_end TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(child_id,source));
-`
+//go:embed schema.sql
+var schema string
 
 type user struct{ ID, Role string }
 
@@ -47,6 +36,10 @@ func writeError(w http.ResponseWriter, status int, code string) {
 	id, err := randomToken()
 	if err != nil {
 		id = "unavailable"
+	}
+	if o, ok := w.(*uploadObservation); ok {
+		o.code = code
+		o.requestID = id
 	}
 	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": code, "requestId": id}})
 }
@@ -82,8 +75,9 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Role string `json:"role"`
-		Code string `json:"demo_access_code"`
+		Role             string `json:"role"`
+		Code             string `json:"demo_access_code"`
+		DeviceCredential string `json:"device_credential,omitempty"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -91,6 +85,13 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 	if body.Role != "parent" && body.Role != "child" && body.Role != "admin" {
 		writeError(w, 422, "INVALID_REQUEST")
 		return
+	}
+	if body.DeviceCredential != "" {
+		key, err := hex.DecodeString(body.DeviceCredential)
+		if err != nil || len(key) != 32 {
+			writeError(w, 422, "INVALID_REQUEST")
+			return
+		}
 	}
 	client, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -130,7 +131,11 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "UNAUTHENTICATED")
 		return
 	}
-	userID, err := randomToken()
+	userID, err := demoAccount(r.Context(), tx, body.Role, body.DeviceCredential, now)
+	if errors.Is(err, errDemoAccountUnavailable) {
+		writeError(w, 403, "ACCOUNT_UNAVAILABLE")
+		return
+	}
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
@@ -141,10 +146,6 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := now.Add(8 * time.Hour).Format(time.RFC3339Nano)
-	if _, err = tx.ExecContext(r.Context(), "INSERT INTO users VALUES (?, ?, ?)", userID, body.Role, now.Format(time.RFC3339Nano)); err != nil {
-		writeError(w, 500, "INTERNAL_ERROR")
-		return
-	}
 	if _, err = tx.ExecContext(r.Context(), "INSERT INTO sessions VALUES (?, ?, ?, NULL)", hashed(token), userID, expires); err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
@@ -156,6 +157,39 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"token": token, "user": map[string]string{"id": userID, "role": body.Role}, "expiresAt": expires})
 }
 
+// A test device can sign back in to the same account after an operator restores it.
+var errDemoAccountUnavailable = errors.New("demo account unavailable")
+
+func demoAccount(ctx context.Context, tx *sql.Tx, role, credential string, now time.Time) (string, error) {
+	if credential != "" {
+		var id, existingRole, status string
+		err := tx.QueryRowContext(ctx, `SELECT u.id,u.role,COALESCE(m.status,'active')
+           FROM demo_device_accounts d JOIN users u ON u.id=d.user_id
+           LEFT JOIN member_state m ON m.user_id=u.id WHERE d.credential_hash=?`,
+			hashed(credential)).Scan(&id, &existingRole, &status)
+		if err == nil {
+			if existingRole != role || status != "active" {
+				return "", errDemoAccountUnavailable
+			}
+			return id, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	id, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO users VALUES(?,?,?)", id, role, now.Format(time.RFC3339Nano)); err != nil {
+		return "", err
+	}
+	if credential != "" {
+		_, err = tx.ExecContext(ctx, "INSERT INTO demo_device_accounts(credential_hash,user_id) VALUES(?,?)", hashed(credential), id)
+	}
+	return id, err
+}
+
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (user, bool) {
 	var u user
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -165,7 +199,8 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (user, boo
 	}
 	var expires string
 	err := s.db.QueryRowContext(r.Context(), `SELECT u.id, u.role, s.expires_at FROM sessions s
-		JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL`, hashed(token)).Scan(&u.ID, &u.Role, &expires)
+		JOIN users u ON u.id=s.user_id LEFT JOIN member_state m ON m.user_id=u.id
+        WHERE s.token_hash=? AND s.revoked_at IS NULL AND COALESCE(m.status,'active')='active'`, hashed(token)).Scan(&u.ID, &u.Role, &expires)
 	if err != nil {
 		writeError(w, 401, "UNAUTHENTICATED")
 		return user{}, false

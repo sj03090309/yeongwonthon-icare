@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
+import 'community_connection.dart';
 import 'home_designs.dart';
 import 'parent_tab_bar.dart';
 
@@ -14,6 +15,25 @@ class ParentHome extends StatefulWidget {
 class _ParentHomeState extends State<ParentHome> {
   late HomeDesign design = widget.initialDesign;
   int tab = 0;
+  static const apiBase = String.fromEnvironment('ICARE_API_BASE_URL');
+  late final CommunityConnection? community;
+
+  @override
+  void initState() {
+    super.initState();
+    community = apiBase.isEmpty
+        ? null
+        : (CommunityConnection(apiBase)..addListener(accountChanged));
+  }
+
+  void accountChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    community?.removeListener(accountChanged);
+    community?.dispose();
+    super.dispose();
+  }
 
   void showPanel(String title, List<Widget> content) {
     showModalBottomSheet<void>(
@@ -100,6 +120,18 @@ class _ParentHomeState extends State<ParentHome> {
   );
 
   Widget secondaryTab(BuildContext context, int index) {
+    final connection = community;
+    if (connection != null) {
+      if (index == 2) {
+        return ConnectedCommunity(
+          connection: connection,
+          supportId: connection.supportId,
+          visible: tab == 2,
+          openAccount: () => setState(() => tab = 3),
+        );
+      }
+      if (index == 3) return ParentAccount(connection: connection);
+    }
     final title = ParentTabBar.tabs[index].label!;
     return ListView(
       primary: false,

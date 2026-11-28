@@ -70,6 +70,8 @@ func New(config Config) (*Server, error) {
 	s.mux.HandleFunc("DELETE /v1/me/activity-data", s.deleteActivity)
 	s.mux.HandleFunc("GET /v1/posts", s.listPosts)
 	s.mux.HandleFunc("GET /v1/posts/{postID}", s.getPost)
+	s.mux.HandleFunc("POST /v1/posts/{postID}/reports", s.submitModeration)
+	s.mux.HandleFunc("POST /v1/posts/{postID}/comments/{commentID}/reports", s.submitModeration)
 	s.mux.HandleFunc("POST /v1/children/{childID}/reports", s.createReport)
 	s.mux.HandleFunc("GET /v1/children/{childID}/reports/latest", s.latestReport)
 	if err := s.resumeReports(); err != nil {

@@ -123,6 +123,9 @@ func parentOf(ctx context.Context, tx *sql.Tx, parent, child string) (bool, erro
 }
 
 func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
+	obs := &uploadObservation{ResponseWriter: w, source: "unknown"}
+	defer s.finishUpload(obs)
+	w = obs
 	u, ok := s.role(w, r, "child")
 	if !ok {
 		return
@@ -130,6 +133,9 @@ func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
 	var body activityBatch
 	if !decode(w, r, &body) {
 		return
+	}
+	if validSource(body.Source) {
+		obs.source = body.Source
 	}
 	if !validateBatch(body) {
 		writeError(w, 422, "INVALID_REQUEST")
