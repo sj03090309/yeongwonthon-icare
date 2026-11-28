@@ -279,6 +279,13 @@ class _ParentHomeState extends State<ParentHome>
   @override
   Widget build(BuildContext context) {
     if (!widget.designPreview && community == null) {
+      if (!androidRecoveryEnabled) {
+        return const Scaffold(
+          body: SafeArea(
+            child: Center(child: Text('앱의 API 서버 주소가 설정되지 않았어요.')),
+          ),
+        );
+      }
       return Scaffold(
         body: SafeArea(
           child: ListView(

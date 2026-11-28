@@ -281,7 +281,9 @@ class CommunityConnection extends ChangeNotifier {
     } catch (error) {
       _token = null;
       final requestFailure = IcareRequestFailure.from(error);
-      if (requestFailure.statusCode != 401) failure = requestFailure;
+      if (androidRecoveryEnabled && requestFailure.statusCode != 401) {
+        failure = requestFailure;
+      }
     } finally {
       if (!_closed && failure != _restoreFailure) {
         _restoreFailure = failure;
@@ -322,9 +324,13 @@ class CommunityConnection extends ChangeNotifier {
                   : _client.post(uri, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw IcareRequestFailure.timeout;
+      throw androidRecoveryEnabled
+          ? IcareRequestFailure.timeout
+          : const IcareRequestFailure('서버 응답이 늦어지고 있어요. 다시 시도해 주세요.');
     } on http.ClientException {
-      throw IcareRequestFailure.connection;
+      throw androidRecoveryEnabled
+          ? IcareRequestFailure.connection
+          : const IcareRequestFailure('서버에 연결할 수 없어요. 연결 상태를 확인해 주세요.');
     }
     if (reply.statusCode == 401 && path != 'sessions/demo') {
       if (!_closed && session == _token) {
@@ -345,9 +351,9 @@ class CommunityConnection extends ChangeNotifier {
     }
     if (reply.statusCode != 200) {
       if (reply.statusCode == 403 && _consentRequired(reply)) {
-        throw const IcareRequestFailure(
+        throw IcareRequestFailure(
           '자녀가 사용 기록 공유에 동의해야 볼 수 있어요.',
-          statusCode: 403,
+          statusCode: androidRecoveryEnabled ? 403 : null,
         );
       }
       final message = switch (reply.statusCode) {
@@ -358,7 +364,10 @@ class CommunityConnection extends ChangeNotifier {
         _ => null,
       };
       throw IcareRequestFailure(
-        message ?? IcareRequestFailure.unexpected.message,
+        message ??
+            (androidRecoveryEnabled
+                ? IcareRequestFailure.unexpected.message
+                : '요청을 처리하지 못했어요. 다시 시도해 주세요.'),
         kind: message == null
             ? RecoveryKind.unexpected
             : RecoveryKind.informational,
@@ -434,10 +443,12 @@ class CommunityConnection extends ChangeNotifier {
     );
   }
 
-  Future<void> signIn(String code) =>
-      _signIn ??= _connect(code).whenComplete(() {
-        _signIn = null;
-      });
+  Future<void> signIn(String code) {
+    if (!androidRecoveryEnabled) return _connect(code);
+    return _signIn ??= _connect(code).whenComplete(() {
+      _signIn = null;
+    });
+  }
 
   Future<void> _connect(String code) async {
     await _restoration;
@@ -586,7 +597,9 @@ class _ParentAccountState extends State<ParentAccount> {
           if (error case final failure?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: RecoveryNotice.forFailure(failure, title: '로그인하지 못했어요'),
+              child: androidRecoveryEnabled
+                  ? RecoveryNotice.forFailure(failure, title: '로그인하지 못했어요')
+                  : Text(failure.message),
             ),
           const SizedBox(height: 12),
           FilledButton(
@@ -611,13 +624,16 @@ class _ParentAccountState extends State<ParentAccount> {
               ),
             ),
           if (error case final failure?)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: RecoveryNotice.forFailure(
-                failure,
-                title: '연결 코드를 발급하지 못했어요',
-              ),
-            ),
+            if (androidRecoveryEnabled)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: RecoveryNotice.forFailure(
+                  failure,
+                  title: '연결 코드를 발급하지 못했어요',
+                ),
+              )
+            else
+              Text(failure.message),
           if (widget.connection.billing case final billing?) ...[
             const SizedBox(height: 16),
             BillingAccountCard(
@@ -715,6 +731,30 @@ List<String> _communityTags(_Json post) {
 
 class _CommunityStatus extends StatelessWidget {
   const _CommunityStatus(this.message, {this.action, this.onPressed});
+
+  static Widget failure({
+    required Object error,
+    required String title,
+    required Future<void> Function() onRetry,
+    String? previousContent,
+    String? previousTitle,
+  }) {
+    if (androidRecoveryEnabled) {
+      return RecoveryNotice.forFailure(
+        IcareRequestFailure.from(error),
+        title: title,
+        previousContent: previousContent,
+        onRetry: onRetry,
+      );
+    }
+    return _CommunityStatus(
+      previousContent == null
+          ? error.toString()
+          : '${previousTitle ?? title}. $previousContent',
+      action: '다시 불러오기',
+      onPressed: onRetry,
+    );
+  }
 
   final String message;
   final String? action;
@@ -926,9 +966,10 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                   onPressed: widget.openAccount,
                 )
               else if (result.hasError)
-                RecoveryNotice.forFailure(
-                  IcareRequestFailure.from(result.error!),
+                _CommunityStatus.failure(
+                  error: result.error!,
                   title: '게시글을 불러오지 못했어요',
+                  previousTitle: '최신 글을 불러오지 못했어요',
                   previousContent: data == null ? null : '이전 목록을 표시하고 있어요.',
                   onRetry: _refresh,
                 )
@@ -1052,11 +1093,14 @@ class _PostPageState extends State<_PostPage> {
     },
   );
 
-  Widget _placeholder(AsyncSnapshot<_Json> result) => result.hasError
+  Widget _placeholder(AsyncSnapshot<_Json> result) =>
+      result.hasError &&
+          (androidRecoveryEnabled ||
+              result.connectionState == ConnectionState.done)
       ? Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: RecoveryNotice.forFailure(
-            IcareRequestFailure.from(result.error!),
+          child: _CommunityStatus.failure(
+            error: result.error!,
             title: '글을 불러오지 못했어요',
             onRetry: _refresh,
           ),
@@ -1074,8 +1118,8 @@ class _PostPageState extends State<_PostPage> {
       body: item['body'] as String,
       tags: _communityTags(item),
       notice: refreshError != null
-          ? RecoveryNotice.forFailure(
-              IcareRequestFailure.from(refreshError),
+          ? _CommunityStatus.failure(
+              error: refreshError,
               title: '글을 새로 불러오지 못했어요',
               previousContent: '이전 내용을 표시하고 있어요.',
               onRetry: _refresh,
@@ -1197,7 +1241,10 @@ class _ReportFormState extends State<_ReportForm> {
             onChanged: (_) => setState(() {}),
           ),
           if (error case final failure?)
-            RecoveryNotice.forFailure(failure, title: '신고를 접수하지 못했어요'),
+            if (androidRecoveryEnabled)
+              RecoveryNotice.forFailure(failure, title: '신고를 접수하지 못했어요')
+            else
+              Text(failure.message),
         ],
       ),
     ),

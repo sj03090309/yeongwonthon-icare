@@ -1,3 +1,8 @@
+import 'package:flutter/foundation.dart';
+
+bool get androidRecoveryEnabled =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
 enum RecoveryKind { connection, timeout, unexpected, informational }
 
 class IcareRequestFailure implements Exception {
@@ -20,8 +25,11 @@ class IcareRequestFailure implements Exception {
     kind: RecoveryKind.unexpected,
   );
 
-  factory IcareRequestFailure.from(Object error) =>
-      error is IcareRequestFailure ? error : unexpected;
+  factory IcareRequestFailure.from(Object error) => error is IcareRequestFailure
+      ? error
+      : androidRecoveryEnabled
+      ? unexpected
+      : IcareRequestFailure(error.toString());
 
   final String message;
   final RecoveryKind kind;
