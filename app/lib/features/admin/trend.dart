@@ -117,7 +117,7 @@ class _TrendState extends State<Trend> {
             ),
             Text(
               reading,
-              style: font(11, c: pine, w: FontWeight.w600),
+              style: font(11, c: accent, w: FontWeight.w600),
             ),
           ],
         ),
@@ -176,12 +176,12 @@ class _DayBars extends CustomPainter {
             Rect.fromLTWH(center - step / 2, 4, step, baseline - 4),
             const Radius.circular(4),
           ),
-          Paint()..color = pine.withValues(alpha: .07),
+          Paint()..color = accent.withValues(alpha: .07),
         );
       }
       for (final entry in [
-        ('uploads', pine, center - gap / 2 - barWidth),
-        ('reports', amber, center + gap / 2),
+        ('uploads', accent, center - gap / 2 - barWidth),
+        ('reports', chartSecondary, center + gap / 2),
       ]) {
         final h = (days[i][entry.$1] as int) * height / high;
         if (h <= 0) continue;

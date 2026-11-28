@@ -95,15 +95,16 @@ class _IcareConsoleState extends State<IcareConsole> {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
-      fontFamily: 'NotoSansKR',
+      fontFamily: 'Pretendard',
       scaffoldBackgroundColor: paper,
-      colorScheme: ColorScheme.fromSeed(seedColor: pine).copyWith(
-        primary: pine,
+      colorScheme: ColorScheme.fromSeed(seedColor: accent).copyWith(
+        primary: accent,
         onPrimary: white,
         surface: white,
         onSurface: ink,
         onSurfaceVariant: muted,
         outline: line,
+        outlineVariant: line,
       ),
       dividerColor: line,
       snackBarTheme: SnackBarThemeData(
@@ -338,7 +339,7 @@ class _LoginState extends State<Login> {
                     if (error ?? widget.message case final message?)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(message, style: font(13, c: clay)),
+                        child: Text(message, style: font(13, c: critical)),
                       ),
                     const SizedBox(height: 18),
                     Act('로그인', filled: true, onTap: busy ? null : signIn),
@@ -355,11 +356,6 @@ class _LoginState extends State<Login> {
 
 const pages = ['운영 현황', '회원 관리', '신고 처리'];
 const paths = ['overview', 'members', 'moderation'];
-const icons = [
-  Icons.dashboard_outlined,
-  Icons.people_alt_outlined,
-  Icons.outlined_flag,
-];
 
 class Workspace extends StatefulWidget {
   final ConsoleLocation location;
@@ -413,114 +409,70 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   void changed() => setState(() => version++);
-  Widget navItem(int index, bool compact) {
-    final active = index == page;
-    return Material(
-      color: Colors.transparent,
-      child: Semantics(
-        selected: active,
-        button: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => go(index),
-          child: AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 150),
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 9 : 16,
-              vertical: 9,
-            ),
-            decoration: BoxDecoration(
-              color: active ? pine : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icons[index], size: 17, color: active ? white : muted),
-                const SizedBox(width: 7),
-                Text(
-                  pages[index],
-                  style: font(
-                    13,
-                    w: active ? FontWeight.w700 : FontWeight.w600,
-                    c: active ? white : muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget header(bool compact) {
-    final nav = Row(
-      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+    final nav = SlidingSegments(pages, page, (index) => go(index));
+    final brand = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < pages.length; i++)
-          if (compact)
-            Expanded(child: navItem(i, true))
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: navItem(i, false),
-            ),
+        const IcareMark(size: 29),
+        const SizedBox(width: 9),
+        Text('아이케어', style: font(18, w: FontWeight.w700)),
+        const SizedBox(width: 9),
+        Flexible(
+          child: Text('운영 콘솔', style: font(12, c: muted)),
+        ),
       ],
     );
-    return Container(
-      width: double.infinity,
+    final environment = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(color: healthy, shape: BoxShape.circle),
+          child: SizedBox.square(dimension: 6),
+        ),
+        const SizedBox(width: 6),
+        Text(widget.demo ? '로컬 시연' : '운영 환경', style: font(12, c: muted)),
+        if (widget.logout != null)
+          IconButton(
+            tooltip: '로그아웃',
+            onPressed: widget.logout,
+            icon: const Icon(Icons.logout, size: 18),
+          ),
+      ],
+    );
+    return DecoratedBox(
       decoration: const BoxDecoration(
         color: white,
-        border: Border(bottom: BorderSide(color: line)),
+        border: Border(bottom: BorderSide(color: line, width: .7)),
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1328),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 15 : 36),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 36),
             child: Column(
               children: [
-                SizedBox(
-                  height: compact ? 51 : 69,
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: compact ? 48 : 66),
                   child: Row(
                     children: [
-                      const IcareMark(size: 33),
-                      const SizedBox(width: 10),
-                      Text('아이케어', style: font(20, w: FontWeight.w800)),
-                      Container(
-                        height: 16,
-                        width: 1,
-                        color: line,
-                        margin: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      Text(
-                        '운영 콘솔',
-                        style: font(13, c: muted, w: FontWeight.w600),
-                      ),
-                      if (!compact) ...[const SizedBox(width: 36), nav],
-                      const Spacer(),
-                      Tag(
-                        widget.demo ? '로컬 시연' : '운영 환경',
-                        dot: true,
-                        bg: mint,
-                        fg: pine,
-                      ),
-                      if (widget.logout != null)
-                        IconButton(
-                          tooltip: '로그아웃',
-                          onPressed: widget.logout,
-                          icon: const Icon(Icons.logout, size: 18),
-                        ),
+                      Expanded(child: brand),
+                      if (!compact) SizedBox(width: 324, child: nav),
+                      if (!compact)
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: environment,
+                          ),
+                        )
+                      else
+                        environment,
                     ],
                   ),
                 ),
                 if (compact)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: nav,
                   ),
               ],
@@ -537,7 +489,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       body: SafeArea(
         child: Column(
           children: [
-            header(box.maxWidth < 750),
+            header(
+              box.maxWidth < 790 ||
+                  MediaQuery.textScalerOf(context).scale(13) > 18,
+            ),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
