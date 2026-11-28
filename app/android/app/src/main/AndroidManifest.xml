@@ -3,6 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="아이케어"
+        android:enableOnBackInvokedCallback="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
