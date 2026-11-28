@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
-import 'brand_art.dart';
 import 'trend.dart';
 import 'ui.dart';
 
@@ -128,41 +127,32 @@ class _OverviewState extends State<Overview> {
     'live': '실기기 데이터',
     'unknown': '출처 미확인',
   };
-  Widget _link(String label, VoidCallback fn) => TextButton(
-    onPressed: fn,
-    style: TextButton.styleFrom(
-      foregroundColor: green,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: font(12, c: green, w: FontWeight.w700),
-        ),
-        const Icon(Icons.chevron_right, size: 16),
-      ],
-    ),
-  );
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final pad = box.maxWidth < 650 ? 17.0 : 32.0,
-          width = box.maxWidth - pad * 2;
+      final compact = box.maxWidth < 760, wide = box.maxWidth >= 1000;
       final d = data;
       return ListView(
-        padding: EdgeInsets.fromLTRB(pad, 27, pad, 32),
+        key: const PageStorageKey('overview-scroll'),
+        padding: EdgeInsets.fromLTRB(
+          compact ? 16 : 36,
+          compact ? 23 : 30,
+          compact ? 16 : 36,
+          34,
+        ),
         children: [
           PageTitle(
             '운영 현황',
-            d == null ? '서비스 운영 상태를 확인하세요.' : dateHeader(d['asOf']),
+            d == null
+                ? '서비스 상태와 커뮤니티 신고'
+                : '${dateHeader(d['asOf'])}  ·  ${clockText(d['asOf'])} KST 기준',
             controls: Wrap(
-              spacing: 8,
+              spacing: 7,
               runSpacing: 5,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Pick(source, sourceLabels, (value) {
-                  source = value;
+                Pick(source, sourceLabels, (v) {
+                  source = v;
                   data = null;
                   load();
                 }, hint: '데이터 출처'),
@@ -174,431 +164,496 @@ class _OverviewState extends State<Overview> {
                     data = null;
                     load();
                   },
-                  icon: Icons.calendar_today_outlined,
+                  icon: Icons.date_range_outlined,
                   hint: '집계 기간',
                 ),
-                IconButton.filledTonal(
+                IconButton(
                   tooltip: '현황 새로고침',
                   onPressed: busy ? null : load,
-                  style: IconButton.styleFrom(
-                    backgroundColor: white,
-                    foregroundColor: ink,
-                    side: const BorderSide(color: line),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                  ),
-                  icon: const Icon(Icons.refresh, size: 19),
+                  icon: const Icon(Icons.refresh, size: 20, color: pine),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 21),
           if (error != null)
             Panel(child: MessageBox(error!, retry: load))
           else if (d == null)
             waiting()
           else ...[
-            if (width >= 730)
+            if (wide) ...[
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(flex: 16, child: _queue(d)),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 9, child: _health(d)),
+                  Expanded(flex: 7, child: _spotlight(d)),
+                  const SizedBox(width: 18),
+                  Expanded(flex: 5, child: _health(d)),
                 ],
-              )
-            else ...[
-              _queue(d),
-              const SizedBox(height: 12),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 7, child: _queue(d)),
+                  const SizedBox(width: 18),
+                  Expanded(flex: 5, child: _activity(d)),
+                ],
+              ),
+            ] else ...[
+              _spotlight(d),
+              const SizedBox(height: 13),
               _health(d),
+              const SizedBox(height: 13),
+              _queue(d),
+              const SizedBox(height: 13),
+              _activity(d),
             ],
-            const SizedBox(height: 22),
-            LayoutBuilder(
-              builder: (context, space) {
-                final cols = space.maxWidth >= 780
-                    ? 4
-                    : space.maxWidth >= 340
-                    ? 2
-                    : 1;
-                final n = (space.maxWidth - 12 * (cols - 1)) / cols;
-                final cards = [
-                  _metric(
-                    '전체 회원',
-                    numText(d['members']),
-                    '명',
-                    '보호자 ${d['parents']} · 자녀 ${d['children']}',
-                    Icons.people_alt_outlined,
-                    green,
-                    mint,
-                    widget.openMembers,
-                  ),
-                  _metric(
-                    '연결 가족',
-                    numText(d['families']),
-                    '가족',
-                    '보호자와 자녀 연결 완료',
-                    Icons.cottage_outlined,
-                    gold,
-                    butter,
-                    null,
-                  ),
-                  _metric(
-                    '통계 수신',
-                    numText(d['attempts'] - d['uploadErrors']),
-                    '건',
-                    '전체 전송 시도 ${numText(d['attempts'])}건',
-                    Icons.sync_alt,
-                    blue,
-                    sky,
-                    null,
-                  ),
-                  _metric(
-                    '리포트 완료',
-                    numText(d['completed']),
-                    '건',
-                    '입력 부족 ${d['insufficient']} · 대기 ${d['reportPending']}',
-                    Icons.description_outlined,
-                    const Color(0xff736185),
-                    const Color(0xffeeeaf3),
-                    null,
-                  ),
-                ];
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final card in cards) SizedBox(width: n, child: card),
-                  ],
-                );
-              },
-            ),
             const SizedBox(height: 18),
-            if (width >= 880)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 15, child: _trend(d)),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 11, child: _recent(d)),
-                ],
-              )
-            else ...[
-              _trend(d),
-              const SizedBox(height: 15),
-              _recent(d),
-            ],
-            const SizedBox(height: 15),
-            Text(
-              '집계 기준 ${timeText(d['asOf'])} KST',
-              style: font(11, c: muted),
-              textAlign: TextAlign.right,
-            ),
+            _membership(d),
           ],
         ],
       );
     },
   );
-  Widget _queue(Json d) => Container(
-    height: 184,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: pine,
-      borderRadius: BorderRadius.circular(17),
+
+  Widget _spotlight(Json d) {
+    final queue = records(d['reviewQueue']);
+    final next = queue.firstOrNull;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final small = box.maxWidth < 450;
+        final copy = Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '검토 대기 신고',
+              style: font(15, w: FontWeight.w700, c: pine),
+            ),
+            const SizedBox(height: 4),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: numText(d['pending']),
+                    style: font(
+                      small ? 54 : 63,
+                      w: FontWeight.w800,
+                      h: 1.12,
+                      c: pine,
+                    ),
+                  ),
+                  TextSpan(
+                    text: ' 건',
+                    style: font(21, w: FontWeight.w700, c: pine),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              next == null
+                  ? '접수된 신고를 모두 확인했습니다.'
+                  : '최초 접수  ${timeText(next['createdAt'])}',
+              style: font(12.5, c: pine),
+            ),
+            if (next != null) ...[
+              const SizedBox(height: 16),
+              Act(
+                '가장 오래된 신고 열기',
+                filled: true,
+                icon: Icons.arrow_forward_rounded,
+                onTap: () => widget.openCases(next['id']),
+              ),
+            ],
+          ],
+        );
+        return Container(
+          constraints: const BoxConstraints(minHeight: 218),
+          padding: EdgeInsets.fromLTRB(small ? 18 : 25, 19, small ? 6 : 18, 19),
+          decoration: BoxDecoration(
+            color: leaf,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: const Color(0xffd9e4ad)),
+          ),
+          child: Row(
+            children: [
+              Expanded(child: copy),
+              if (box.maxWidth >= 310)
+                SizedBox(
+                  width: (box.maxWidth * (small ? 0.31 : 0.42)).clamp(
+                    98.0,
+                    265.0,
+                  ),
+                  height: small ? 125 : 176,
+                  child: Image.asset(
+                    'assets/admin/review_inbox.webp',
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _health(Json d) {
+    final attempts = d['attempts'] as int,
+        uploadErrors = d['uploadErrors'] as int,
+        reportErrors = d['reportErrors'] as int;
+    final total = uploadErrors + reportErrors;
+    return Panel(
+      padding: const EdgeInsets.fromLTRB(20, 13, 18, 16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 187),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            BlockTitle(
+              '오류 현황',
+              action: TextAction('상세 보기', () => showErrors(d)),
+            ),
+            Text(
+              '최근 $days일 · ${sourceLabels[source]}',
+              style: font(12, c: muted),
+            ),
+            const SizedBox(height: 8),
+            _errorRow(
+              '통계 전송 실패',
+              attempts == 0
+                  ? '관측된 전송 시도 없음'
+                  : '전송 ${numText(attempts)}건 중 ${(100 * uploadErrors / attempts).toStringAsFixed(1)}%',
+              uploadErrors,
+              Icons.sync_problem_outlined,
+            ),
+            const Divider(height: 13, color: line),
+            _errorRow(
+              '리포트 생성 실패',
+              d['lastReport'] == null
+                  ? '최근 성공 기록 없음'
+                  : '최근 성공 ${timeText(d['lastReport'])}',
+              reportErrors,
+              Icons.description_outlined,
+            ),
+            if (total == 0 && d['limited'] > 0)
+              Text('분석 요청 제한 ${d['limited']}건', style: font(12, c: gold)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorRow(String title, String sub, int value, IconData icon) => Row(
+    children: [
+      Glyph(
+        icon,
+        size: 34,
+        fg: value == 0 ? green : clay,
+        bg: value == 0 ? mint : blush,
+      ),
+      const SizedBox(width: 11),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: font(14, w: FontWeight.w700)),
+            Text(sub, style: font(11.5, c: muted)),
+          ],
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text('${numText(value)}건', style: font(18, w: FontWeight.w800)),
+    ],
+  );
+
+  Widget _queue(Json d) {
+    final rows = records(d['reviewQueue']);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final narrow = box.maxWidth < 500;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 13, 14, 10),
+                child: BlockTitle(
+                  '신고 검토함',
+                  action: TextAction('전체 보기', () => widget.openCases(null)),
+                ),
+              ),
+              Container(
+                color: paper,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '신고 대상',
+                        style: font(11.5, c: muted, w: FontWeight.w700),
+                      ),
+                    ),
+                    if (!narrow)
+                      SizedBox(
+                        width: 106,
+                        child: Text(
+                          '신고 사유',
+                          style: font(11.5, c: muted, w: FontWeight.w700),
+                        ),
+                      ),
+                    Text(
+                      '오래된 접수순',
+                      style: font(11.5, c: muted, w: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+              if (rows.isEmpty) const MessageBox('현재 검토할 신고가 없습니다.'),
+              for (final row in rows)
+                Semantics(
+                  container: true,
+                  button: true,
+                  excludeSemantics: true,
+                  label:
+                      '${row['postTitle']} · ${categoryName(row['category'])} · ${timeText(row['createdAt'])}',
+                  onTap: () => widget.openCases(row['id']),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => widget.openCases(row['id']),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 17, 12),
+                        decoration: const BoxDecoration(
+                          border: Border(top: BorderSide(color: line)),
+                        ),
+                        child: Row(
+                          children: [
+                            Glyph(
+                              row['kind'] == 'post'
+                                  ? Icons.article_outlined
+                                  : Icons.chat_bubble_outline,
+                              size: 33,
+                              fg: pine,
+                              bg: mint,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    row['postTitle'],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: font(14, w: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    narrow
+                                        ? '${row['kind'] == 'post' ? '게시글' : '댓글'} · ${categoryName(row['category'])}'
+                                        : row['kind'] == 'post'
+                                        ? '게시글'
+                                        : '댓글',
+                                    style: font(11.5, c: muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            if (!narrow)
+                              SizedBox(
+                                width: 106,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Tag(
+                                    categoryName(row['category']),
+                                    fg: muted,
+                                    bg: paper,
+                                  ),
+                                ),
+                              ),
+                            Text(
+                              timeText(row['createdAt']),
+                              style: font(11.5, c: muted),
+                            ),
+                            const SizedBox(width: 5),
+                            const Icon(
+                              Icons.chevron_right,
+                              size: 15,
+                              color: muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _activity(Json d) => Panel(
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const BlockTitle('서비스 활동'),
+        const SizedBox(height: 4),
+        Text('최근 $days일 · ${sourceLabels[source]}', style: font(12, c: muted)),
+        const SizedBox(height: 15),
+        Row(
+          children: [
+            Expanded(
+              child: _figure(
+                '통계 수신',
+                d['attempts'] - d['uploadErrors'],
+                '건',
+                pine,
+              ),
+            ),
+            Expanded(child: _figure('리포트 완료', d['completed'], '건', amber)),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Trend(records(d['series'])),
+        const SizedBox(height: 8),
+        Text(
+          '입력 부족 ${d['insufficient']}건  ·  분석 대기 ${d['reportPending']}건  ·  규칙 기반 완료 ${d['rules']}건',
+          style: font(11, c: muted),
+        ),
+        Text('최근 수신  ${timeText(d['lastUpload'])}', style: font(11, c: muted)),
+      ],
     ),
+  );
+
+  Widget _figure(String label, int n, String unit, Color color) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: font(12, c: muted, w: FontWeight.w600),
+          ),
+        ],
+      ),
+      Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: numText(n),
+              style: font(26, h: 1.23, w: FontWeight.w800),
+            ),
+            TextSpan(
+              text: ' $unit',
+              style: font(12, c: muted),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _membership(Json d) => Panel(
+    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 17),
     child: LayoutBuilder(
       builder: (context, box) {
-        final draw = box.maxWidth >= 330;
-        return Stack(
+        final members = d['members'] as int,
+            parents = d['parents'] as int,
+            children = d['children'] as int;
+        final split = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (draw)
-              Positioned(
-                top: 12,
-                right: box.maxWidth < 460 ? -12 : 8,
-                bottom: 8,
-                width: box.maxWidth < 460 ? 122 : 171,
-                child: const QueueArt(),
-              ),
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  22,
-                  18,
-                  draw ? (box.maxWidth < 460 ? 96 : 144) : 17,
-                  16,
+            Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '보호자 ${numText(parents)}명',
+                  style: font(13, w: FontWeight.w700, c: pine),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Text(
+                  '자녀 ${numText(children)}명',
+                  style: font(13, w: FontWeight.w700, c: muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                height: 6,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.outlined_flag,
-                          color: Color(0xffe7cc82),
-                          size: 17,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '신고 대기',
-                          style: font(
-                            12.5,
-                            c: const Color(0xffe7eede),
-                            w: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.end,
-                      spacing: 7,
-                      children: [
-                        Text(
-                          '${d['pending']}건',
-                          style: font(
-                            34,
-                            c: white,
-                            w: FontWeight.w800,
-                            h: 1.05,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 1),
-                          child: Text(
-                            '검토 대기 중',
-                            style: font(
-                              15,
-                              c: const Color(0xffebf2eb),
-                              w: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      d['oldestPending'] == null
-                          ? '대기 중인 신고가 없습니다.'
-                          : '최초 접수  ${timeText(d['oldestPending'])}',
-                      style: font(11.5, c: const Color(0xffd2dfd5)),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => widget.openCases(null),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: const Color(0xffecf4e9),
-                        foregroundColor: pine,
-                        side: BorderSide.none,
-                        minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(horizontal: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                    if (members == 0)
+                      const Expanded(child: ColoredBox(color: line)),
+                    if (parents > 0)
+                      Expanded(
+                        flex: parents,
+                        child: const ColoredBox(color: green),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '신고 검토하기',
-                            style: font(12.5, c: pine, w: FontWeight.w800),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.arrow_forward, size: 15),
-                        ],
+                    if (children > 0)
+                      Expanded(
+                        flex: children,
+                        child: const ColoredBox(color: Color(0xffc0cf81)),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
           ],
         );
-      },
-    ),
-  );
-  Widget _health(Json d) => SizedBox(
-    height: 184,
-    child: Panel(
-      padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          BlockTitle('오류 현황', action: _link('상세', () => showErrors(d))),
-          _errorRow(
-            '통계 전송 실패',
-            d['uploadErrors'],
-            d['attempts'] == 0
-                ? '관측 없음'
-                : '실패율 ${(100 * d['uploadErrors'] / d['attempts']).toStringAsFixed(1)}%',
-            Icons.sync_problem_outlined,
-          ),
-          const Divider(height: 12, color: line),
-          _errorRow(
-            '리포트 생성 실패',
-            d['reportErrors'],
-            d['lastReport'] == null
-                ? '최근 성공 없음'
-                : '최근 성공 ${timeText(d['lastReport'])}',
-            Icons.article_outlined,
-          ),
-        ],
-      ),
-    ),
-  );
-  Widget _errorRow(String text, int n, String sub, IconData icon) => Row(
-    children: [
-      Glyph(
-        icon,
-        size: 33,
-        fg: n == 0 ? green : clay,
-        bg: n == 0 ? mint : blush,
-      ),
-      const SizedBox(width: 9),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(text, style: font(13, w: FontWeight.w700)),
-            Text(sub, style: font(10.5, c: muted)),
-          ],
-        ),
-      ),
-      Text('${numText(n)}건', style: font(16, w: FontWeight.w800)),
-    ],
-  );
-  Widget _metric(
-    String title,
-    String value,
-    String unit,
-    String sub,
-    IconData icon,
-    Color fg,
-    Color bg,
-    VoidCallback? fn,
-  ) {
-    final inner = Panel(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        final count = _figure('전체 회원', members, '명', pine);
+        final family = _figure('연결 가족', d['families'], '가족', blue);
+        final action = TextAction('회원 목록 보기', widget.openMembers);
+        if (box.maxWidth < 650) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Glyph(icon, fg: fg, bg: bg, size: 30),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: font(12.5, c: muted, w: FontWeight.w700),
-                ),
-              ),
-              if (fn != null)
-                const Icon(Icons.chevron_right, size: 15, color: muted),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: value,
-                  style: font(28, w: FontWeight.w800, h: 1.1),
-                ),
-                TextSpan(
-                  text: ' $unit',
-                  style: font(13, c: muted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(sub, style: font(11, c: muted)),
-        ],
-      ),
-    );
-    return Semantics(
-      container: true,
-      button: fn != null,
-      excludeSemantics: true,
-      label: '$title $value$unit. $sub',
-      onTap: fn,
-      child: fn == null
-          ? inner
-          : InkWell(
-              onTap: fn,
-              borderRadius: BorderRadius.circular(16),
-              child: inner,
-            ),
-    );
-  }
-
-  Widget _trend(Json d) => Panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const BlockTitle('서비스 활동 추이'),
-        const SizedBox(height: 15),
-        Trend(records(d['series'])),
-        const SizedBox(height: 6),
-        Text(
-          '최근 수신 ${timeText(d['lastUpload'])}   ·   규칙 기반 완료 ${d['rules']}건',
-          style: font(11, c: muted),
-        ),
-      ],
-    ),
-  );
-  Widget _recent(Json d) => Panel(
-    padding: const EdgeInsets.fromLTRB(19, 15, 17, 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        BlockTitle(
-          '최근 미처리 신고',
-          action: _link('전체 보기', () => widget.openCases(null)),
-        ),
-        if (records(d['recentReports']).isEmpty)
-          const MessageBox('미처리 신고가 없습니다.'),
-        for (final r in records(d['recentReports']))
-          InkWell(
-            onTap: () => widget.openCases(r['id']),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: line)),
-              ),
-              child: Row(
+              BlockTitle('회원 현황', action: action),
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  Glyph(
-                    r['kind'] == 'post'
-                        ? Icons.subject
-                        : Icons.chat_bubble_outline,
-                    size: 31,
-                    fg: muted,
-                    bg: paper,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r['postTitle'],
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: font(12.5, w: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${categoryName(r['category'])} · ${timeText(r['createdAt'])}',
-                          style: font(10.5, c: muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right, size: 15, color: muted),
+                  Expanded(child: count),
+                  Expanded(child: family),
                 ],
               ),
-            ),
-          ),
-      ],
+              const SizedBox(height: 14),
+              split,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Text('회원 현황', style: font(18, w: FontWeight.w800)),
+            const SizedBox(width: 30),
+            Expanded(flex: 2, child: count),
+            Expanded(flex: 3, child: split),
+            const SizedBox(width: 32),
+            Expanded(flex: 2, child: family),
+            action,
+          ],
+        );
+      },
     ),
   );
 }

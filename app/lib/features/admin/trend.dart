@@ -1,224 +1,214 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'ui.dart';
 
 class Trend extends StatefulWidget {
-  final List<Json> series;
   const Trend(this.series, {super.key});
+  final List<Json> series;
   @override
   State<Trend> createState() => _TrendState();
 }
 
 class _TrendState extends State<Trend> {
-  int? hover;
+  int? selected;
+  final focus = FocusNode();
+  @override
+  void dispose() {
+    focus.dispose();
+    super.dispose();
+  }
+
+  void choose(int? index) {
+    if (index != selected) setState(() => selected = index);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final series = widget.series;
-    final maxValue = series.fold<int>(
+    final days = widget.series;
+    final peak = days.fold<int>(
       0,
-      (n, r) => math.max(n, math.max(r['uploads'] as int, r['reports'] as int)),
+      (n, d) => math.max(n, math.max(d['uploads'] as int, d['reports'] as int)),
     );
-    if (maxValue == 0) {
+    if (peak == 0) {
       return const SizedBox(
-        height: 190,
+        height: 130,
         child: Center(child: MessageBox('선택한 기간에 관측된 성공 기록이 없습니다.')),
       );
     }
-    final high = math.max(4, ((maxValue / 4).ceil() / 5).ceil() * 5) * 4;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 17,
-          runSpacing: 4,
+    final high = math.max(4, ((peak / 4).ceil() / 5).ceil() * 5) * 4;
+    final current = selected?.clamp(0, days.length - 1);
+    final readDay = days[current ?? days.length - 1];
+    final reading =
+        '${dayText(readDay['day'])}   ·   수신 ${readDay['uploads']}건   ·   완료 ${readDay['reports']}건';
+    void step(int direction) => choose(
+      ((current ?? days.length - 1) + direction).clamp(0, days.length - 1),
+    );
+    return Focus(
+      focusNode: focus,
+      onFocusChange: (hasFocus) {
+        if (hasFocus && selected == null) choose(days.length - 1);
+      },
+      onKeyEvent: (node, event) {
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          step(-1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          step(1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          choose(null);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Semantics(
+        container: true,
+        slider: true,
+        label: '기간별 통계 수신과 리포트 완료',
+        value: reading,
+        onIncrease: () => step(1),
+        onDecrease: () => step(-1),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _legend(green, '통계 수신'),
-            _legend(const Color(0xffc3993d), '리포트 완료'),
-          ],
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 154,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final selected = hover?.clamp(0, series.length - 1);
-              void pick(double x) {
-                final value =
-                    (((x - 30) / (box.maxWidth - 42)) * (series.length - 1))
-                        .round()
-                        .clamp(0, series.length - 1);
-                if (value != hover) setState(() => hover = value);
-              }
+            LayoutBuilder(
+              builder: (context, box) {
+                void pick(double x) {
+                  final width = math.max(
+                    1.0,
+                    box.maxWidth - _DayBars.left - _DayBars.right,
+                  );
+                  choose(
+                    (((x - _DayBars.left) / width) * days.length).floor().clamp(
+                      0,
+                      days.length - 1,
+                    ),
+                  );
+                }
 
-              return Semantics(
-                label: '기간별 통계 수신과 리포트 완료 추이',
-                child: MouseRegion(
-                  onHover: (e) => pick(e.localPosition.dx),
-                  onExit: (_) => setState(() => hover = null),
+                return MouseRegion(
+                  onHover: (event) => pick(event.localPosition.dx),
+                  onExit: (_) {
+                    if (!focus.hasFocus) choose(null);
+                  },
                   child: GestureDetector(
-                    onTapDown: (e) => pick(e.localPosition.dx),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _Plot(series, high, selected),
-                          ),
-                        ),
-                        if (selected != null)
-                          Positioned(
-                            right: 8,
-                            top: 0,
-                            child: IgnorePointer(
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: ink,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
-                                  horizontal: 8,
-                                ),
-                                child: Text(
-                                  '${dayText(series[selected]['day']).substring(5)}   수신 ${series[selected]['uploads']} · 완료 ${series[selected]['reports']}',
-                                  style: font(10, c: white),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (event) {
+                      focus.requestFocus();
+                      pick(event.localPosition.dx);
+                    },
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 130,
+                      child: CustomPaint(
+                        painter: _DayBars(days, high, current),
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _legend(Color color, String label) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 14,
-        height: 3,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(2),
+                );
+              },
+            ),
+            Text(
+              reading,
+              style: font(11, c: pine, w: FontWeight.w600),
+            ),
+          ],
         ),
       ),
-      const SizedBox(width: 5),
-      Text(label, style: font(11, c: muted)),
-    ],
-  );
+    );
+  }
 }
 
-class _Plot extends CustomPainter {
-  final List<Json> series;
+class _DayBars extends CustomPainter {
+  const _DayBars(this.days, this.high, this.selected);
+  final List<Json> days;
   final int high;
   final int? selected;
-  _Plot(this.series, this.high, this.selected);
-  void text(
+  static const left = 28.0, right = 4.0;
+  void label(
     Canvas canvas,
-    String s,
+    String value,
     double x,
     double y, {
     bool center = false,
   }) {
-    final p = TextPainter(
+    final text = TextPainter(
       text: TextSpan(
-        text: s,
-        style: font(10, c: muted),
+        text: value,
+        style: font(10.5, c: muted),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    p.paint(canvas, Offset(x - (center ? p.width / 2 : 0), y));
+    text.paint(canvas, Offset(center ? x - text.width / 2 : x, y));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    const left = 30.0, top = 9.0;
-    final right = size.width - 17,
-        bottom = size.height - 22,
-        width = right - left,
-        height = bottom - top;
-    if (width < 1) return;
+    final width = size.width - left - right, baseline = size.height - 20;
+    if (width <= 0 || days.isEmpty) return;
+    final height = baseline - 8, step = width / days.length;
     final grid = Paint()
       ..color = line
       ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final y = bottom - height * i / 4;
-      canvas.drawLine(Offset(left, y), Offset(right, y), grid);
-      text(canvas, '${high * i ~/ 4}', 0, y - 7);
+    for (var level = 0; level <= 4; level++) {
+      final y = baseline - height * level / 4;
+      canvas.drawLine(Offset(left, y), Offset(size.width - right, y), grid);
+      label(canvas, '${high * level ~/ 4}', 0, y - 6);
     }
-    final count = series.length;
-    double x(int i) => left + width * i / (count - 1);
-    for (var i = 0; i < count; i++) {
-      if (i % (math.max(1, (count / 6).ceil())) == 0 && i < count - 1 ||
-          i == count - 1) {
-        if (i != count - 1 && x(count - 1) - x(i) < 30) continue;
-        text(
+    final barWidth = math.min(12.0, step * .29),
+        gap = math.min(3.0, step * .09);
+    final stride = math.max(
+      1,
+      (days.length / math.min(7.0, math.max(2.0, width / 43))).ceil(),
+    );
+    for (var i = 0; i < days.length; i++) {
+      final center = left + (i + .5) * step;
+      if (i == selected) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(center - step / 2, 4, step, baseline - 4),
+            const Radius.circular(4),
+          ),
+          Paint()..color = pine.withValues(alpha: .07),
+        );
+      }
+      for (final entry in [
+        ('uploads', pine, center - gap / 2 - barWidth),
+        ('reports', amber, center + gap / 2),
+      ]) {
+        final h = (days[i][entry.$1] as int) * height / high;
+        if (h <= 0) continue;
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTWH(entry.$3, baseline - h, barWidth, h),
+            topLeft: const Radius.circular(2.5),
+            topRight: const Radius.circular(2.5),
+          ),
+          Paint()..color = entry.$2,
+        );
+      }
+      if (i == 0 ||
+          i == days.length - 1 ||
+          i % stride == 0 && (days.length - 1 - i) * step >= 36) {
+        label(
           canvas,
-          dayText(series[i]['day']).substring(5),
-          x(i),
-          bottom + 5,
+          dayText(days[i]['day']).substring(5),
+          center.clamp(left + 10, size.width - 17),
+          baseline + 4,
           center: true,
         );
-      }
-    }
-    for (final item in [
-      ('uploads', green),
-      ('reports', const Color(0xffb68835)),
-    ]) {
-      final points = List.generate(
-        count,
-        (i) =>
-            Offset(x(i), bottom - (series[i][item.$1] as int) * height / high),
-      );
-      final path = Path()..moveTo(points.first.dx, points.first.dy);
-      for (var i = 1; i < count; i++) {
-        final a = points[i - 1], b = points[i], mid = (a.dx + b.dx) / 2;
-        path.cubicTo(mid, a.dy, mid, b.dy, b.dx, b.dy);
-      }
-      if (item.$1 == 'uploads') {
-        final fill = Path.from(path)
-          ..lineTo(right, bottom)
-          ..lineTo(left, bottom)
-          ..close();
-        canvas.drawPath(
-          fill,
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                mint.withValues(alpha: .95),
-                mint.withValues(alpha: .18),
-              ],
-            ).createShader(Rect.fromLTRB(left, top, right, bottom)),
-        );
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = item.$2
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round,
-      );
-      if (selected != null) {
-        final p = points[selected!];
-        canvas.drawCircle(p, 4.5, Paint()..color = white);
-        canvas.drawCircle(p, 3, Paint()..color = item.$2);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_Plot old) =>
-      old.series != series || old.selected != selected || old.high != high;
+  bool shouldRepaint(_DayBars old) =>
+      old.days != days || old.high != high || old.selected != selected;
 }

@@ -6,4 +6,4 @@
 
 ## 관리자 웹
 
-Flutter Web과 Dart 서버로 운영 현황, 회원 상태, 커뮤니티 신고를 관리합니다. 로컬 시연은 저장소 루트에서 `./tool/run_admin.sh --demo`를 실행하고 [관리자 콘솔](http://127.0.0.1:8811/?demo=1)을 여세요. [운영 실행 및 Android 연동 방법](admin_server/README.md)
+Flutter Web과 Dart 서버로 운영 현황, 회원 상태, 커뮤니티 신고를 관리합니다. 로컬 시연은 저장소 루트에서 `./tool/run_admin.sh`를 실행하고 [관리자 콘솔](http://127.0.0.1:8811/)을 여세요. [운영 실행 및 Android 연동 방법](admin_server/README.md)

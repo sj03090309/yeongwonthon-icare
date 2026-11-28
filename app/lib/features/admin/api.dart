@@ -15,7 +15,30 @@ class ApiFailure implements Exception {
 }
 
 class ConsoleApi {
-  final http.Client client = http.Client();
+  ConsoleApi({http.Client? client, Uri? origin})
+    : client = client ?? http.Client(),
+      origin = origin ?? Uri.base;
+  final http.Client client;
+  final Uri origin;
+  bool preview = false;
+  Future<Json>? _openingPreview;
+  int _generation = 0;
+
+  Future<Json> openWorkspace() async {
+    final session = await _send('session');
+    preview = session['demo'] == true;
+    return preview && session['authenticated'] != true
+        ? _openPreview()
+        : session;
+  }
+
+  Future<Json> _openPreview() =>
+      _openingPreview ??= _send('demo-session', method: 'POST', body: {})
+          .then((value) {
+            _generation++;
+            return value;
+          })
+          .whenComplete(() => _openingPreview = null);
   void Function()? onExpired;
   Future<Json> call(
     String path, {
@@ -23,7 +46,33 @@ class ConsoleApi {
     Map<String, String>? query,
     Json? body,
   }) async {
-    final uri = Uri.base
+    final generation = _generation;
+    try {
+      return await _send(path, method: method, query: query, body: body);
+    } on ApiFailure catch (e) {
+      if (e.status != 401 ||
+          path == 'login' ||
+          path == 'logout' ||
+          path == 'session') {
+        rethrow;
+      }
+      if (!preview) {
+        onExpired?.call();
+        rethrow;
+      }
+      // The server rejected the request before performing an action.
+      if (generation == _generation) await _openPreview();
+      return _send(path, method: method, query: query, body: body);
+    }
+  }
+
+  Future<Json> _send(
+    String path, {
+    String method = 'GET',
+    Map<String, String>? query,
+    Json? body,
+  }) async {
+    final uri = origin
         .resolve('/v1/admin/$path')
         .replace(queryParameters: query);
     final request = http.Request(method, uri)
@@ -36,9 +85,6 @@ class ConsoleApi {
       final reply = await (() async => http.Response.fromStream(
         await client.send(request),
       ))().timeout(const Duration(seconds: 15));
-      if (reply.statusCode == 401 && path != 'login' && path != 'session') {
-        onExpired?.call();
-      }
       final decoded = jsonDecode(utf8.decode(reply.bodyBytes));
       if (reply.statusCode < 200 || reply.statusCode >= 300) {
         throw ApiFailure(

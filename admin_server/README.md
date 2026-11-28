@@ -7,10 +7,10 @@
 Flutter와 Dart, Go, JSON 함수를 지원하는 SQLite 3가 설치된 환경에서 저장소 루트의 스크립트를 실행합니다. Flutter 3.50.1, Dart 3.14, Go 1.27에서 검증했습니다.
 
 ```sh
-./tool/run_admin.sh --demo
+./tool/run_admin.sh
 ```
 
-[로컬 콘솔 열기](http://127.0.0.1:8811/?demo=1). 로그인 화면의 ‘합성 데이터로 둘러보기’ 버튼으로도 입장할 수 있습니다. 시연은 루프백에서만 열리며 `build/admin-demo.sqlite3`에 합성 회원·신고·운영 기록을 생성합니다. 재실행하면 처리 결과가 보존됩니다. Flutter 또는 Go가 PATH에 없으면 `FLUTTER_BIN`, `DART_BIN`, `GO_BIN`으로 실행 파일을 지정할 수 있습니다.
+[로컬 콘솔 열기](http://127.0.0.1:8811/). 별도의 운영자 설정이 없으면 기본 실행으로 시연 콘솔이 열립니다. 주소나 상세 링크를 열면 합성 데이터 전용 세션이 자동으로 준비됩니다. 시연은 루프백에서만 열리며 `build/admin-demo.sqlite3`에 합성 회원·신고·운영 기록을 생성합니다. 재실행하면 처리 결과가 보존됩니다. Flutter 또는 Go가 PATH에 없으면 `FLUTTER_BIN`, `DART_BIN`, `GO_BIN`으로 실행 파일을 지정할 수 있습니다.
 
 ## 운영 DB로 실행
 
@@ -20,12 +20,18 @@ Flutter와 Dart, Go, JSON 함수를 지원하는 SQLite 3가 설치된 환경에
 read -r ICARE_ADMIN_USER
 read -rs ICARE_ADMIN_PASSWORD
 export ICARE_ADMIN_USER ICARE_ADMIN_PASSWORD
-./tool/run_admin.sh
+./tool/run_admin.sh --live
 ```
 
 실행 시 위 두 변수에는 실제 값이 있어야 합니다. 운영 로그인에는 서버가 발급하는 8시간짜리 HttpOnly 쿠키를 사용합니다. 인증 앱을 사용하려면 서버에 같은 Base32 키를 `ICARE_ADMIN_TOTP_SECRET`으로 등록합니다. 외부에서 운영할 때는 2단계 인증 키와 TLS를 종료하는 프록시의 공개 출처(예: `https://admin.example.com`)를 `ICARE_PUBLIC_ORIGIN`으로 지정합니다. 이때 서버는 Secure 쿠키를 발급합니다.
 
 스크립트는 Flutter의 `lib/main_admin.dart`를 빌드하고 Dart(Shelf)와 프로젝트의 기존 Go API를 함께 시작합니다. 웹과 Android가 접속하는 주소는 Dart의 주소 하나입니다. 기본은 8811번 포트이고 `ICARE_ADMIN_PORT`로 바꿀 수 있습니다. `/v1/admin/*`는 Dart에서 처리하고, 나머지 `/v1/*`와 `/health`는 내부 Go API로 전달합니다. Go는 루프백에서만 수신합니다. 두 서비스가 같은 SQLite 파일과 [스키마](../server/internal/api/schema.sql)를 사용합니다.
+
+## 화면 구성과 참고 자료
+
+- **운영 현황**은 가장 오래 대기한 신고의 원문을 바로 열고, 오류와 서비스 활동에는 선택한 기간·출처를 함께 표시합니다. 날짜별 막대에 포인터를 올리거나 키보드 방향키를 누르면 실제 건수를 읽을 수 있습니다. 신고 대기열의 접수·검토 흐름은 Discourse를 참고했습니다. [Discourse 신고 검토 가이드](https://meta.discourse.org/t/discourse-moderation-guide-part-3-managing-content/406266)
+- **회원 관리와 신고 처리**는 상태 탭, 검색·유형 필터, 결과 목록을 한 표 안에 둡니다. 넓은 창에서는 선택한 항목의 원문과 이력이 옆에 열리고, 좁은 창에서는 목록으로 돌아가 검색 조건을 이어갈 수 있습니다. [IBM Carbon 데이터 표](https://carbondesignsystem.com/components/data-table/usage/) · [Android 목록·상세 레이아웃](https://developer.android.com/design/ui/mobile/guides/layout-and-content/common-layouts)
+- **탐색**은 아이케어 부모 앱의 녹색과 한글 서체를 이어받았습니다. 세 메뉴를 항상 표시하고 선택한 메뉴의 색만 짧게 전환합니다. 기기의 모션 줄이기 설정을 따릅니다. [DesignBookmark Motion](https://designbookmark.com/motion)
 
 ## 회원과 신고를 Android에서 확인
 
