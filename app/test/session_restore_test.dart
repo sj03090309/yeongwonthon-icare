@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:icare_home/features/parent_home/community_connection.dart';
+import 'package:icare_home/features/parent_home/request_failure.dart';
 import 'package:icare_home/features/parent_home/session_store.dart';
 
 class MemorySessionStore implements SessionStore {
@@ -31,6 +33,39 @@ class FailingSessionStore implements SessionStore {
 }
 
 void main() {
+  test('retries a stored session after an offline startup', () async {
+    final storage = MemorySessionStore()
+      ..value = jsonEncode({'token': 'saved-token', 'id': 'parent'});
+    final recovery = Completer<http.Response>();
+    var requests = 0;
+    final connection = CommunityConnection(
+      'https://example.test',
+      sessionStore: storage,
+      client: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer saved-token');
+        if (++requests == 1) throw http.ClientException('offline');
+        return recovery.future;
+      }),
+    );
+    addTearDown(connection.dispose);
+    await connection.restore();
+    expect(connection.restoreFailure?.kind, RecoveryKind.connection);
+    expect(connection.supportId, isNull);
+    expect(storage.value, contains('saved-token'));
+
+    final first = connection.retryRestore();
+    final second = connection.retryRestore();
+    expect(first, same(second));
+    expect(connection.restoreFailure?.kind, RecoveryKind.connection);
+    recovery.complete(
+      http.Response(jsonEncode({'id': 'parent', 'role': 'parent'}), 200),
+    );
+    await first;
+    expect(requests, 2);
+    expect(connection.supportId, 'parent');
+    expect(connection.restoreFailure, isNull);
+  });
+
   test('rejects a child session when restoring a parent account', () async {
     final storage = MemorySessionStore()
       ..value = jsonEncode({'token': 'child-token'});

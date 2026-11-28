@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'community_connection.dart';
 import 'design.dart';
 import 'home_designs.dart' show ConversationCard;
+import 'recovery_notice.dart';
+import 'request_failure.dart';
 import 'usage_calendar.dart';
 import 'usage_day.dart';
 
@@ -19,7 +21,7 @@ typedef _Reading = ({
   Map<String, String> childNames,
   String? child,
   _Json? data,
-  String? error,
+  IcareRequestFailure? error,
   String from,
   String to,
 });
@@ -48,6 +50,7 @@ class FamilyInsights extends StatefulWidget {
 class _FamilyInsightsState extends State<FamilyInsights>
     with WidgetsBindingObserver {
   Future<_Reading>? reading;
+  Future<_Reading>? _pendingRead;
 
   @override
   void initState() {
@@ -83,9 +86,26 @@ class _FamilyInsightsState extends State<FamilyInsights>
 
   void reload() {
     final account = widget.supportId;
-    reading = widget.visible && account != null
-        ? load(widget.connection, account, widget.childId, widget.analysis)
-        : null;
+    if (!widget.visible || account == null) {
+      reading = null;
+      return;
+    }
+    if (reading != null && identical(reading, _pendingRead)) return;
+    late final Future<_Reading> request;
+    request = load(widget.connection, account, widget.childId, widget.analysis)
+        .whenComplete(() {
+          if (identical(_pendingRead, request)) _pendingRead = null;
+        });
+    reading = _pendingRead = request;
+  }
+
+  Future<void> retryReading() async {
+    setState(reload);
+    try {
+      await reading;
+    } catch (_) {
+      // The FutureBuilder displays the request failure.
+    }
   }
 
   Future<_Reading> load(
@@ -99,7 +119,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
     final to = _date(today);
     final me = await api.profile();
     if (api.supportId != account || me['id'] != account) {
-      throw const FormatException('계정이 변경됐어요. 다시 로그인해 주세요.');
+      throw const IcareRequestFailure('계정이 변경됐어요. 다시 로그인해 주세요.');
     }
     final entries = (me['children'] as List).cast<_Json>();
     final children = entries.map((c) => c['id'] as String).toList();
@@ -113,7 +133,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
         ? preferred
         : children.firstOrNull;
     _Json? data;
-    String? error;
+    IcareRequestFailure? error;
     if (child != null) {
       try {
         data = analysis
@@ -121,10 +141,10 @@ class _FamilyInsightsState extends State<FamilyInsights>
             : await api.latestReport(child);
         if (data['source'] != 'live') {
           data = null;
-          error = '요청한 출처의 기록을 확인할 수 없어요.';
+          error = const IcareRequestFailure('요청한 출처의 기록을 확인할 수 없어요.');
         }
       } catch (e) {
-        error = e.toString();
+        error = IcareRequestFailure.from(e);
       }
     }
     return (
@@ -160,13 +180,20 @@ class _FamilyInsightsState extends State<FamilyInsights>
             if (widget.supportId != null)
               IconButton(
                 tooltip: '새로고침',
-                onPressed: () => setState(reload),
+                onPressed: retryReading,
                 icon: const Icon(Icons.refresh),
               ),
           ],
         ),
         const SizedBox(height: 12),
-        if (widget.supportId == null) ...[
+        if (widget.connection.restoreFailure case final failure?
+            when widget.supportId == null)
+          RecoveryNotice.forFailure(
+            failure,
+            title: '연결된 계정을 확인하지 못했어요',
+            onRetry: widget.connection.retryRestore,
+          )
+        else if (widget.supportId == null) ...[
           Text(
             analysis
                 ? '자녀의 이용 기록을 확인하려면 로그인하세요.'
@@ -190,12 +217,16 @@ class _FamilyInsightsState extends State<FamilyInsights>
             )),
             future: reading,
             builder: (context, snap) {
+              if (snap.hasError) {
+                return RecoveryNotice.forFailure(
+                  IcareRequestFailure.from(snap.error!),
+                  title: '가족 정보를 불러오지 못했어요',
+                  onRetry: retryReading,
+                );
+              }
               if (snap.connectionState != ConnectionState.done &&
                   !snap.hasData) {
                 return const Center(child: CircularProgressIndicator());
-              }
-              if (snap.hasError) {
-                return Text(snap.error.toString(), style: lettering(15));
               }
               final result = snap.requireData;
               if (result.child == null) {
@@ -245,12 +276,20 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       style: lettering(14, color: Palette.muted),
                     ),
                   const SizedBox(height: 15),
-                  if (result.error != null)
-                    Text(result.error!, style: lettering(15))
+                  if (result.error case final failure?)
+                    RecoveryNotice.forFailure(
+                      failure,
+                      title: analysis ? '이용 기록을 불러오지 못했어요' : '리포트를 불러오지 못했어요',
+                      onRetry: retryReading,
+                    )
                   else if (analysis)
                     _Usage(result.data!, from: result.from, to: result.to)
                   else
-                    _Report(result.data!, key: ValueKey(result.child)),
+                    _Report(
+                      result.data!,
+                      key: ValueKey(result.child),
+                      onRetry: retryReading,
+                    ),
                   if (analysis)
                     Align(
                       alignment: Alignment.centerLeft,
@@ -288,6 +327,7 @@ class _GoalDialogState extends State<_GoalDialog> {
   bool busy = true;
   bool loaded = false;
   String? message;
+  IcareRequestFailure? failure;
 
   String get path =>
       'children/${Uri.encodeComponent(widget.childId)}/usage-goals';
@@ -312,8 +352,9 @@ class _GoalDialogState extends State<_GoalDialog> {
         minutes.text = '${(total.first['dailyLimitMs'] as num) ~/ 60000}';
       }
       loaded = true;
+      failure = null;
     } catch (error) {
-      if (mounted) message = error.toString();
+      if (mounted) failure = IcareRequestFailure.from(error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -322,18 +363,22 @@ class _GoalDialogState extends State<_GoalDialog> {
   Future<void> save() async {
     final value = int.tryParse(minutes.text);
     if (value == null || value < 0 || value > 1440) {
-      setState(() => message = '0분부터 1440분까지 입력해 주세요.');
+      setState(() {
+        failure = null;
+        message = '0분부터 1440분까지 입력해 주세요.';
+      });
       return;
     }
     setState(() {
       busy = true;
       message = null;
+      failure = null;
     });
     try {
       await widget.connection.put(path, {'dailyLimitMs': value * 60000});
       if (mounted) message = '목표를 저장했어요. 기기에서 자동으로 제한하지 않아요.';
     } catch (error) {
-      if (mounted) message = error.toString();
+      if (mounted) failure = IcareRequestFailure.from(error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -361,8 +406,12 @@ class _GoalDialogState extends State<_GoalDialog> {
             decoration: const InputDecoration(labelText: '하루 목표 (분)'),
           ),
           if (message != null) Text(message!),
-          if (!loaded && !busy)
-            TextButton(onPressed: load, child: const Text('다시 확인')),
+          if (failure case final problem?)
+            RecoveryNotice.forFailure(
+              problem,
+              title: loaded ? '사용 목표를 저장하지 못했어요' : '사용 목표를 불러오지 못했어요',
+              onRetry: loaded ? null : load,
+            ),
         ],
       ),
     ),
@@ -380,14 +429,15 @@ class _GoalDialogState extends State<_GoalDialog> {
 }
 
 class _Report extends StatelessWidget {
-  const _Report(this.data, {super.key});
+  const _Report(this.data, {super.key, required this.onRetry});
   final _Json data;
+  final Future<void> Function() onRetry;
+
   String statusText(String? status) => switch (status) {
     'empty' => '아직 도착한 리포트가 없어요.',
     'pending' => '이용 기록을 분석하고 있어요.',
     'insufficient' => '관심사를 정리하기에 이용 기록이 아직 부족해요.',
     'limited' || 'rate_limited' => '생성 한도에 도달했어요. 잠시 후 다시 확인하세요.',
-    'error' || 'failed' => '리포트를 만들지 못했어요. 잠시 후 다시 확인하세요.',
     _ => '현재 리포트 상태를 확인할 수 없어요.',
   };
   @override
@@ -398,6 +448,8 @@ class _Report extends StatelessWidget {
     final period = data['period'] as _Json?;
     final refresh = data['refreshStatus'] as String?;
     final stale = data['stale'] == true;
+    final failed = status == 'error' || status == 'failed';
+    final refreshFailed = stale && (refresh == 'error' || refresh == 'failed');
     final contextLine = [
       if (generated != null)
         '${stale ? '이전 리포트' : '갱신'} ${_date(generated)} '
@@ -417,8 +469,21 @@ class _Report extends StatelessWidget {
         Text('요즘 관심사', style: lettering(18, weight: FontWeight.w700)),
         if (stale && contextLine.isNotEmpty)
           Text(contextLine, style: lettering(13, color: Palette.muted)),
-        if (status != 'ready') Text(statusText(status), style: lettering(16)),
-        if (stale && refresh != null && refresh != status)
+        if (failed || refreshFailed) ...[
+          const SizedBox(height: 8),
+          RecoveryNotice(
+            kind: RecoveryKind.unexpected,
+            title: '리포트를 만들지 못했어요',
+            message: refreshFailed
+                ? '이전 리포트를 표시하고 있어요. 잠시 후 다시 확인해 주세요.'
+                : '잠시 후 다시 확인해 주세요.',
+            onRetry: onRetry,
+            retryLabel: '다시 확인',
+            retryingLabel: '확인 중…',
+          ),
+        ] else if (status != 'ready')
+          Text(statusText(status), style: lettering(16)),
+        if (stale && refresh != null && refresh != status && !refreshFailed)
           Text(statusText(refresh), style: lettering(14, color: Palette.muted)),
         if (interests.isNotEmpty) ...[
           const SizedBox(height: 8),
