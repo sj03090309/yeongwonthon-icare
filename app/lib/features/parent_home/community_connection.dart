@@ -8,19 +8,71 @@ import 'package:material_ui/material_ui.dart';
 
 import 'community_post_page.dart';
 import 'design.dart';
+import 'session_store.dart';
 
 typedef _Json = Map<String, dynamic>;
 
 class CommunityConnection extends ChangeNotifier {
-  CommunityConnection(String baseUrl, {http.Client? client})
-    : base = Uri.base.resolve(baseUrl),
-      _client = client ?? http.Client();
+  CommunityConnection(
+    String baseUrl, {
+    http.Client? client,
+    this.sessionStore,
+    this.role = 'parent',
+  }) : assert(role == 'parent' || role == 'child'),
+       base = Uri.base.resolve(baseUrl),
+       _client = client ?? http.Client();
 
   final Uri base;
   final http.Client _client;
-  final _deviceKey = _testDeviceKey();
+  final SessionStore? sessionStore;
+  final String role;
+  String _deviceKey = _testDeviceKey();
   String? _token, supportId;
   bool _closed = false;
+  Future<void>? _restoration;
+
+  Future<Map<String, dynamic>> get(String path) => _request(path);
+  Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
+      _request(path, body: body, method: 'PUT');
+  Future<Map<String, dynamic>> joinFamily(
+    String code, {
+    required bool usageConsent,
+    String displayName = '',
+  }) => _request(
+    'families/join',
+    body: {
+      'code': code,
+      'consentVersion': 'v1',
+      'scopes': usageConsent ? ['usage'] : <String>[],
+      if (displayName.isNotEmpty) 'displayName': displayName,
+    },
+  );
+
+  Future<void> restore() => _restoration ??= _restore();
+  Future<void> _restore() async {
+    try {
+      final stored = await sessionStore?.read();
+      if (stored == null || _closed) return;
+      final saved = jsonDecode(stored) as Map<String, dynamic>;
+      final device = saved['device'];
+      if (device is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(device)) {
+        _deviceKey = device;
+      }
+      final token = saved['token'];
+      if (token is! String || token.isEmpty) return;
+      _token = token;
+      final me = await _request('me');
+      if (_closed) return;
+      if (me['role'] != role || me['id'] is! String) {
+        _token = null;
+        return;
+      }
+      supportId = me['id'] as String;
+      notifyListeners();
+    } catch (_) {
+      _token = null;
+    }
+  }
 
   static String _testDeviceKey() {
     final random = Random.secure();
@@ -34,6 +86,7 @@ class CommunityConnection extends ChangeNotifier {
     String path, {
     _Json? body,
     Map<String, String>? query,
+    String method = 'POST',
   }) async {
     final uri = base.resolve('/v1/$path').replace(queryParameters: query);
     final session = _token;
@@ -46,6 +99,8 @@ class CommunityConnection extends ChangeNotifier {
       reply =
           await (body == null
                   ? _client.get(uri, headers: headers)
+                  : method == 'PUT'
+                  ? _client.put(uri, headers: headers, body: jsonEncode(body))
                   : _client.post(uri, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 15));
     } on TimeoutException {
@@ -57,6 +112,11 @@ class CommunityConnection extends ChangeNotifier {
       if (!_closed && session == _token) {
         _token = null;
         supportId = null;
+        if (sessionStore != null) {
+          try {
+            await sessionStore!.write(jsonEncode({'device': _deviceKey}));
+          } catch (_) {}
+        }
         notifyListeners();
       }
       throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.');
@@ -112,17 +172,25 @@ class CommunityConnection extends ChangeNotifier {
   }
 
   Future<void> signIn(String code) async {
+    await _restoration;
+    if (_closed) return;
     final result = await _request(
       'sessions/demo',
       body: {
-        'role': 'parent',
+        'role': role,
         'demo_access_code': code,
         'device_credential': _deviceKey,
       },
     );
     if (_closed) return;
-    _token = result['token'] as String;
-    supportId = result['user']['id'] as String;
+    final token = result['token'] as String;
+    final id = result['user']['id'] as String;
+    await sessionStore?.write(
+      jsonEncode({'token': token, 'device': _deviceKey}),
+    );
+    if (_closed) return;
+    _token = token;
+    supportId = id;
     notifyListeners();
   }
 
@@ -142,8 +210,9 @@ class _CommunityError implements Exception {
 }
 
 class ParentAccount extends StatefulWidget {
-  const ParentAccount({super.key, required this.connection});
+  const ParentAccount({super.key, required this.connection, this.openChild});
   final CommunityConnection connection;
+  final VoidCallback? openChild;
   @override
   State<ParentAccount> createState() => _ParentAccountState();
 }
@@ -231,6 +300,11 @@ class _ParentAccountState extends State<ParentAccount> {
       children: [
         Text('내 정보', style: lettering(28, weight: FontWeight.w800)),
         const SizedBox(height: 18),
+        if (widget.openChild != null)
+          OutlinedButton(
+            onPressed: widget.openChild,
+            child: const Text('자녀 기기 연결'),
+          ),
         if (id == null) ...[
           Text('부모 테스트 계정 연결', style: lettering(19, weight: FontWeight.w700)),
           const SizedBox(height: 10),
