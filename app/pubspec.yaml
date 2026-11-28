@@ -19,7 +19,6 @@ flutter:
   assets:
     - assets/type/Pretendard-OFL.txt
     - assets/type/OFL.txt
-    - assets/admin/review_inbox.webp
   fonts:
     - family: NotoSansKR
       fonts:

@@ -150,47 +150,52 @@ class _WorklistState extends State<Worklist> {
       'kept': '게시 유지',
       'hidden': '콘텐츠 숨김',
     }[action]!;
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (_) => ReasonDialog(
-        name: name,
-        target: members ? shortId(d['id']) : d['postTitle'],
-        description: switch (action) {
-          'suspended' => '기존 Android 로그인 세션이 만료됩니다.',
-          'active' => '새 로그인부터 일반 이용이 가능합니다.',
-          'hidden' => 'Android 커뮤니티 목록과 상세에 숨김을 반영합니다.',
-          _ => '콘텐츠를 계속 표시하고 신고를 처리 완료합니다.',
-        },
-        risk: action == 'hidden' || action == 'suspended',
-      ),
-    );
-    if (reason == null || !mounted) return;
+    final isMember = members, api = widget.api;
+    final path =
+        "$endpoint/${Uri.encodeComponent(d['id'])}/${isMember ? 'status' : 'decision'}";
+    var attempted = false, saved = false;
     setState(() => mutating = true);
     try {
-      await widget.api.call(
-        '$endpoint/${Uri.encodeComponent(d['id'])}/${members ? 'status' : 'decision'}',
-        method: members ? 'PATCH' : 'POST',
-        body: {
-          if (members) 'status': action,
-          if (members) 'expectedRevision': d['revision'],
-          if (!members) 'decision': action,
-          'reason': reason,
-        },
+      await showDialog<void>(
+        context: context,
+        animationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        builder: (_) => ReasonDialog(
+          name: name,
+          target: isMember ? shortId(d['id']) : d['postTitle'],
+          description: switch (action) {
+            'suspended' => '기존 Android 로그인 세션이 만료됩니다.',
+            'active' => '새 로그인부터 일반 이용이 가능합니다.',
+            'hidden' => 'Android 커뮤니티 목록과 상세에 숨김을 반영합니다.',
+            _ => '콘텐츠를 계속 표시하고 신고를 처리 완료합니다.',
+          },
+          risk: action == 'hidden' || action == 'suspended',
+          onSave: (reason) async {
+            attempted = true;
+            await api.call(
+              path,
+              method: isMember ? 'PATCH' : 'POST',
+              body: {
+                if (isMember) 'status': action,
+                if (isMember) 'expectedRevision': d['revision'],
+                if (!isMember) 'decision': action,
+                'reason': reason,
+              },
+            );
+            saved = true;
+            if (mounted) widget.changed();
+          },
+        ),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text('$name 조치를 저장했습니다.')));
-      widget.changed();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-        await fetchDetail();
-        await fetchList();
-      }
     } finally {
-      if (mounted) setState(() => mutating = false);
+      if (mounted) {
+        setState(() => mutating = false);
+        if (attempted && !saved && widget.active) {
+          fetchDetail();
+          fetchList();
+        }
+      }
     }
   }
 
@@ -244,43 +249,18 @@ class _WorklistState extends State<Worklist> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 5,
-            runSpacing: 4,
-            children: [
-              for (final item in states.entries)
-                Semantics(
-                  selected: status == item.key,
-                  button: true,
-                  child: Material(
-                    color: status == item.key ? pine : paper,
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () {
-                        if (status != item.key) {
-                          status = item.key;
-                          applyFilter();
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          item.value,
-                          style: font(
-                            13,
-                            c: status == item.key ? white : muted,
-                            w: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          SizedBox(
+            width: members ? 245 : 290,
+            child: SlidingSegments(
+              states.values.toList(),
+              states.keys.toList().indexOf(status),
+              (index) {
+                final next = states.keys.elementAt(index);
+                if (status == next) return;
+                status = next;
+                applyFilter();
+              },
+            ),
           ),
           const SizedBox(height: 13),
           Wrap(
@@ -356,7 +336,7 @@ class _WorklistState extends State<Worklist> {
         ),
         padding: EdgeInsets.fromLTRB(
           compact ? 16 : 36,
-          compact ? 23 : 30,
+          compact ? 25 : 37,
           compact ? 16 : 36,
           35,
         ),
@@ -416,7 +396,10 @@ class _WorklistState extends State<Worklist> {
                       style: font(18, w: FontWeight.w800),
                     ),
                     const SizedBox(width: 9),
-                    Tag('${numText(total)}건'),
+                    Text(
+                      members ? '${numText(total)}명' : '${numText(total)}건',
+                      style: font(13, c: muted),
+                    ),
                   ],
                 ),
               ),
@@ -424,8 +407,8 @@ class _WorklistState extends State<Worklist> {
               if (busy)
                 const LinearProgressIndicator(
                   minHeight: 2,
-                  color: green,
-                  backgroundColor: mint,
+                  color: accent,
+                  backgroundColor: track,
                 ),
               Container(
                 color: paper,
@@ -492,7 +475,7 @@ class _WorklistState extends State<Worklist> {
                         : '${row['postTitle']} · ${categoryName(row['category'])} · ${stateNames[row['status']]}',
                     onTap: () => widget.select(row['id']),
                     child: Material(
-                      color: row['id'] == widget.selection ? mint : white,
+                      color: row['id'] == widget.selection ? accentTint : white,
                       child: InkWell(
                         onTap: () => widget.select(row['id']),
                         child: Container(
@@ -519,8 +502,8 @@ class _WorklistState extends State<Worklist> {
                                                   ? Icons.article_outlined
                                                   : Icons.chat_bubble_outline),
                                         size: 33,
-                                        fg: members ? green : muted,
-                                        bg: members ? mint : paper,
+                                        fg: muted,
+                                        bg: paper,
                                       ),
                                       const SizedBox(width: 10),
                                     ],
@@ -685,7 +668,7 @@ class _WorklistState extends State<Worklist> {
                     ? Icons.pause_circle_outline
                     : Icons.restart_alt,
                 filled: true,
-                color: d['status'] == 'active' ? clay : pine,
+                color: d['status'] == 'active' ? critical : accent,
                 onTap: mutating
                     ? null
                     : () =>
@@ -782,56 +765,179 @@ class _WorklistState extends State<Worklist> {
 class ReasonDialog extends StatefulWidget {
   final String name, description, target;
   final bool risk;
+  final Future<void> Function(String reason) onSave;
   const ReasonDialog({
     super.key,
     required this.name,
     required this.target,
     required this.description,
     required this.risk,
+    required this.onSave,
   });
   @override
   State<ReasonDialog> createState() => _ReasonDialogState();
 }
 
+enum _SavePhase { editing, saving, saved }
+
 class _ReasonDialogState extends State<ReasonDialog> {
   String reason = '';
+  String? error;
+  bool needsRefresh = false;
+  var phase = _SavePhase.editing;
+  Timer? dismiss;
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: white,
-    scrollable: true,
-    title: Text(widget.name, style: font(22, w: FontWeight.w800)),
-    content: SizedBox(
-      width: 375,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(widget.target, style: font(16, w: FontWeight.w700)),
-          const SizedBox(height: 6),
-          Text(widget.description, style: font(14, c: muted)),
-          const SizedBox(height: 17),
-          TextField(
-            autofocus: true,
-            minLines: 2,
-            maxLines: 4,
-            maxLength: 500,
-            decoration: const InputDecoration(
-              labelText: '처리 사유',
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (v) => setState(() => reason = v.trim()),
+  void dispose() {
+    dismiss?.cancel();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (phase != _SavePhase.editing || reason.isEmpty || needsRefresh) return;
+    setState(() {
+      phase = _SavePhase.saving;
+      error = null;
+    });
+    try {
+      await widget.onSave(reason);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          phase = _SavePhase.editing;
+          error = e.toString();
+          needsRefresh =
+              e is ApiFailure && (e.status == 404 || e.status == 409);
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => phase = _SavePhase.saved);
+    dismiss = Timer(const Duration(milliseconds: 800), () {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saving = phase == _SavePhase.saving,
+        saved = phase == _SavePhase.saved;
+    final enabled = reason.isNotEmpty && !needsRefresh && !saving;
+    final color = saved
+        ? healthy
+        : widget.risk
+        ? critical
+        : accent;
+    final label = saving
+        ? '저장 중'
+        : saved
+        ? '저장 완료'
+        : widget.name;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return PopScope(
+      canPop: !saving,
+      child: AlertDialog(
+        backgroundColor: white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        scrollable: true,
+        title: Text(widget.name, style: font(23, w: FontWeight.w700)),
+        content: SizedBox(
+          width: 375,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.target, style: font(16, w: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(widget.description, style: font(14, c: muted)),
+              const SizedBox(height: 17),
+              TextField(
+                autofocus: true,
+                readOnly: phase != _SavePhase.editing || needsRefresh,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  labelText: '처리 사유',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => reason = v.trim()),
+              ),
+              if (error != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(error!, style: font(13, c: critical)),
+                ),
+            ],
           ),
+        ),
+        actions: [
+          if (!saved)
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(context),
+              child: Text(
+                needsRefresh ? '닫기' : '취소',
+                style: font(14, c: muted),
+              ),
+            ),
+          if (!needsRefresh)
+            FilledButton(
+              onPressed: !enabled
+                  ? null
+                  : saved
+                  ? () => Navigator.pop(context)
+                  : save,
+              style: FilledButton.styleFrom(
+                backgroundColor: color,
+                disabledBackgroundColor: saving ? color : track,
+                disabledForegroundColor: saving ? white : muted,
+                foregroundColor: white,
+                minimumSize: const Size(100, 42),
+              ),
+              child: Semantics(
+                liveRegion: true,
+                label: label,
+                excludeSemantics: true,
+                child: AnimatedSwitcher(
+                  duration: motionDuration(context, 150),
+                  child: Row(
+                    key: ValueKey(phase),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (saving || saved) ...[
+                        if (saving && !reduced)
+                          const SizedBox.square(
+                            dimension: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: white,
+                            ),
+                          )
+                        else
+                          Icon(
+                            saved ? Icons.check_rounded : Icons.more_horiz,
+                            size: 17,
+                          ),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        label,
+                        style: font(
+                          13,
+                          w: FontWeight.w600,
+                          c: enabled || saving ? white : muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
-    ),
-    actions: [
-      Act('취소', onTap: () => Navigator.pop(context)),
-      Act(
-        widget.name,
-        filled: true,
-        color: widget.risk ? clay : pine,
-        onTap: reason.isEmpty ? null : () => Navigator.pop(context, reason),
-      ),
-    ],
-  );
+    );
+  }
 }
