@@ -50,6 +50,10 @@ void main() {
               'actions': [
                 {'kind': 'conversation', 'title': '어떤 점이 재미있었어?'},
               ],
+              'situation': {
+                'kind': 'insufficient_baseline',
+                'message': '이전 기록이 아직 부족해요.',
+              },
             };
           case '/v1/children/b/usage':
             await usageResponse?.future;
@@ -146,6 +150,16 @@ void main() {
       findsOneWidget,
     );
     expect(conversation, findsOneWidget);
+    expect(find.text('기록에서 확인한 내용'), findsNothing);
+    await tester.tap(find.text('리포트의 관측 범위'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text && widget.semanticsLabel == '이전 기록이 아직 부족해요.',
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(screen(true));
     await tester.pumpAndSettle();
     expect(find.text('1분 24초'), findsOneWidget);

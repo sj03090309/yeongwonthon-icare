@@ -491,6 +491,9 @@ class _Report extends StatelessWidget {
     final stale = data['stale'] == true;
     final coverage = data['coverage'] as _Json?;
     final observedDays = coverage?['days'];
+    final situation = data['situation'] as _Json?;
+    final observation = (situation?['message'] as String?)?.trim() ?? '';
+    final needsBaseline = situation?['kind'] == 'insufficient_baseline';
     final contextNotes = [
       if (period?['from'] is String && period?['to'] is String)
         '관측 기간  ${period!['from']} ~ ${period['to']}',
@@ -498,6 +501,7 @@ class _Report extends StatelessWidget {
       if (generated != null)
         '${stale ? '이전 리포트 생성' : '마지막 업데이트'}  ${_date(generated)} '
             '${generated.hour.toString().padLeft(2, '0')}:${generated.minute.toString().padLeft(2, '0')}',
+      if (needsBaseline && observation.isNotEmpty) observation,
       ...(data['limits'] as List? ?? []).whereType<String>(),
     ];
     final interests = (data['interests'] as List? ?? []).cast<_Json>();
@@ -506,7 +510,6 @@ class _Report extends StatelessWidget {
         .where((a) => a['kind'] == 'conversation')
         .map((a) => a['title'] as String)
         .where((s) => s.trim().isNotEmpty);
-    final situation = (data['situation'] as _Json?)?['message'] as String?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -554,19 +557,26 @@ class _Report extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 18),
         ],
         if (questions.isNotEmpty) ...[
+          if (interests.isNotEmpty) const SizedBox(height: 18),
           ConversationCard(question: questions.first),
-          const SizedBox(height: 18),
         ],
-        if (situation != null && situation.isNotEmpty)
-          _InsightsNotice(title: '기록에서 확인한 내용', body: situation),
+        if (!needsBaseline && observation.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          _InsightsNotice(title: '기록에서 확인한 내용', body: observation),
+        ],
         if (contextNotes.isNotEmpty ||
             (status == 'ready' && openAnalysis != null)) ...[
           const SizedBox(height: 18),
           IcareInsetGroup(
             children: [
+              if (status == 'ready' && openAnalysis != null)
+                IcareInsetAction(
+                  icon: Icons.bar_chart_rounded,
+                  title: '이용 기록 보기',
+                  onTap: openAnalysis,
+                ),
               if (contextNotes.isNotEmpty)
                 ExpansionTile(
                   key: PageStorageKey((key, 'report-scope')),
@@ -597,13 +607,6 @@ class _Report extends StatelessWidget {
                       ],
                     ),
                   ],
-                ),
-              if (status == 'ready' && openAnalysis != null)
-                IcareInsetAction(
-                  icon: Icons.bar_chart_rounded,
-                  title: '이용 기록 보기',
-                  subtitle: '날짜별 사용시간과 사용 목표',
-                  onTap: openAnalysis,
                 ),
             ],
           ),
@@ -731,17 +734,25 @@ class _Usage extends StatelessWidget {
           ),
         ),
         if (measured.length > 1 && total != null && total > 0)
-          _WeekUsageSummary(days: measured, total: total),
+          _WeekUsageSummary(
+            days: measured,
+            total: total,
+            recordedDays: days.length,
+          ),
       ],
     );
   }
 }
 
 class _WeekUsageSummary extends StatelessWidget {
-  const _WeekUsageSummary({required this.days, required this.total});
+  const _WeekUsageSummary({
+    required this.days,
+    required this.total,
+    required this.recordedDays,
+  });
 
   final Map<DateTime, int> days;
-  final int total;
+  final int total, recordedDays;
 
   @override
   Widget build(BuildContext context) {
@@ -751,6 +762,11 @@ class _WeekUsageSummary extends StatelessWidget {
           ? a
           : b;
     });
+    final average = total ~/ days.length;
+    const minute = Duration.millisecondsPerMinute;
+    final displayedAverage = average < minute
+        ? average
+        : (average / minute).round() * minute;
     return Padding(
       padding: const EdgeInsets.only(top: 22),
       child: Column(
@@ -765,13 +781,15 @@ class _WeekUsageSummary extends StatelessWidget {
             children: [
               _summaryRow(
                 '기록일 평균',
-                formatUsageDuration(total ~/ days.length),
-                '시간이 확인된 ${days.length}일 기준',
+                formatUsageDuration(displayedAverage),
+                note: recordedDays == days.length
+                    ? null
+                    : '시간이 확인된 ${days.length}일 기준',
               ),
               _summaryRow(
                 '가장 길게 이용한 날',
                 '${longest.key.month}월 ${longest.key.day}일',
-                longest.value == total
+                detail: longest.value == total
                     ? null
                     : formatUsageDuration(longest.value),
               ),
@@ -782,40 +800,52 @@ class _WeekUsageSummary extends StatelessWidget {
     );
   }
 
-  Widget _summaryRow(String label, String value, String? description) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: lettering(15, weight: FontWeight.w600)),
-                  if (description != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: lettering(13, color: Palette.muted),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: Text(
+  Widget _summaryRow(
+    String label,
+    String value, {
+    String? note,
+    String? detail,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: lettering(15, weight: FontWeight.w600)),
+              if (note != null) ...[
+                const SizedBox(height: 2),
+                Text(note, style: lettering(13, color: Palette.muted)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
                 value,
                 textAlign: TextAlign.end,
                 style: lettering(15, weight: FontWeight.w700),
               ),
-            ),
-          ],
+              if (detail != null)
+                Text(
+                  detail,
+                  textAlign: TextAlign.end,
+                  style: lettering(13, color: Palette.muted),
+                ),
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 class _WeekUsageBars extends StatelessWidget {

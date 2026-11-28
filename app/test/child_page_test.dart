@@ -154,9 +154,9 @@ void main() {
     expect(find.text('수집 동의 철회'), findsOneWidget);
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
-    expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
-    await tester.ensureVisible(find.text('수집 동의 다시 설정'));
-    await tester.tap(find.text('수집 동의 다시 설정'));
+    expect(find.text('이용 기록 공유가 꺼졌어요'), findsOneWidget);
+    await tester.ensureVisible(find.text('다시 동의하기'));
+    await tester.tap(find.text('다시 동의하기'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
   });
@@ -165,6 +165,7 @@ void main() {
     'Android bounds and normalizes usage before revocation cancels the upload',
     (tester) async {
       const channel = MethodChannel('icare/device/v1');
+      const collectionChannel = MethodChannel('icare/collection');
       final calls = <String>[];
       final sending = Completer<Map<String, dynamic>>();
       final dayStart = DateTime.utc(2026, 11, 28).millisecondsSinceEpoch;
@@ -173,13 +174,26 @@ void main() {
       int? queriedEnd;
       String? scope;
       var uploaded = false, consent = true;
+      var permission = false, automaticSharing = false;
       var retryCount = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(collectionChannel, (call) async {
+        expect(call.method, 'status');
+        return {'enabled': automaticSharing, 'pendingBatches': 0};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(collectionChannel, null),
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call.method);
             switch (call.method) {
               case 'getCapabilities':
-                return {'usageQuerySupported': true, 'usageAccess': true};
+                return {'usageQuerySupported': true, 'usageAccess': permission};
+              case 'openUsageAccessSettings':
+                permission = true;
+                return {'opened': true};
               case 'getCollectionPeriods':
                 if (serverTime < dayStart) {
                   throw PlatformException(code: 'CLOCK_MISMATCH');
@@ -316,27 +330,42 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('이용 기록 보내기'));
+      expect(find.textContaining('사용정보 접근'), findsOneWidget);
+      await tester.tap(find.text('설정 열기'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('이용 기록을 보낼 수 있어요'), findsOneWidget);
+      expect(find.text('자동 공유가 켜져 있어요'), findsNothing);
+      expect(find.text('최근 직접 보낸 시각'), findsNothing);
+      expect(find.text('전송 대기'), findsNothing);
+      automaticSharing = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('자동 공유가 켜져 있어요'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, '지금 기록 보내기'), findsOneWidget);
+      await tester.tap(find.text('지금 기록 보내기'));
       await tester.pumpAndSettle();
       expect(find.text('기기 시간과 날짜를 확인한 뒤 다시 시도하세요.'), findsOneWidget);
       expect(calls, isNot(contains('queryDailyUsage')));
       expect(retryCount, 1);
       expect(uploaded, false);
       serverTime = deviceEnd - 60000;
-      await tester.tap(find.text('이용 기록 보내기'));
+      await tester.tap(find.text('지금 기록 보내기'));
       await tester.pumpAndSettle();
       expect(uploaded, true);
-      expect(find.text('이용 기록 보내는 중…'), findsOneWidget);
+      expect(find.text('기록 보내는 중…'), findsOneWidget);
       await tester.ensureVisible(find.text('수집 동의 철회'));
       await tester.tap(find.text('수집 동의 철회'));
       await tester.pumpAndSettle();
       expect(calls.last, 'withdrawActivityConsent');
-      expect(find.text('이용 기록 보내기'), findsNothing);
-      expect(find.text('동의 철회 요청 다시 보내기'), findsOneWidget);
-      await tester.ensureVisible(find.text('동의 철회 요청 다시 보내기'));
-      await tester.tap(find.text('동의 철회 요청 다시 보내기'));
+      expect(find.text('지금 기록 보내기'), findsNothing);
+      expect(find.text('중단 요청 다시 보내기'), findsOneWidget);
+      await tester.ensureVisible(find.text('중단 요청 다시 보내기'));
+      await tester.tap(find.text('중단 요청 다시 보내기'));
       await tester.pumpAndSettle();
-      expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
+      expect(find.text('이용 기록 공유가 꺼졌어요'), findsOneWidget);
       expect(find.text('이용 기록을 보냈어요.'), findsNothing);
     },
   );

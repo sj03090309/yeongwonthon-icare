@@ -573,8 +573,8 @@ class _ParentAccountState extends State<ParentAccount> {
               children: [
                 IcareInsetAction(
                   icon: Icons.phone_android_rounded,
-                  title: '자녀 기기 연결',
-                  subtitle: '자녀 기기에서 가족 코드 입력하기',
+                  title: '자녀 화면 열기',
+                  subtitle: '받은 가족 코드 입력하기',
                   onTap: openChild,
                 ),
               ],
@@ -593,8 +593,7 @@ class _ParentAccountState extends State<ParentAccount> {
               if (openChild != null)
                 IcareInsetAction(
                   icon: Icons.phone_android_rounded,
-                  title: '자녀 기기 연결',
-                  subtitle: '이 기기에서 자녀 화면 열기',
+                  title: '자녀 화면 열기',
                   onTap: openChild,
                 ),
             ],
