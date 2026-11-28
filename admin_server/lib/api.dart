@@ -170,6 +170,10 @@ class AdminApi {
         ),
       );
     });
+    router.get(
+      '/v1/admin/billing/overview',
+      (Request r) => _json(store.billingOverview()),
+    );
     router.get('/v1/admin/users', (Request r) {
       final q = r.url.queryParameters;
       return _json(

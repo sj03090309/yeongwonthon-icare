@@ -1,12 +1,13 @@
 # 아이케어 부모 앱
 
-Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. 왼쪽 위에는 말풍선 심볼을 둔다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
+Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정했다. ‘대화 한 장’은 대표 관심사와 오늘 건넬 질문을 순서대로 보여준다. [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록)
 
 ## 화면 동작
 
 - **홈**은 로그인한 보호자의 가족을 조회한다. 선택한 자녀의 최신 리포트에서 관심사와 관측 기간을 읽고, 관심사를 펼치면 설명이 나온다. 서버가 보낸 대화 질문은 관심사 목록 아래 밝은 ‘오늘 건넬 질문’ 카드 한 곳에 표시한다.
-- **분석**은 오늘을 포함한 최근 7일의 이용 기록을 요약 카드에 보여준다. 카드를 누르면 ‘날짜별 이용 기록’이 열리고, 조회 범위에서 하루나 기간을 골라 앱별 이용시간과 합계를 읽을 수 있다. 선택한 자녀의 하루 사용 목표는 별도 버튼에서 확인하고 저장한다. 저장한 목표는 부모 화면에 반영된다. 홈과 분석에서 같은 자녀를 선택하며 탭에 돌아오거나 새로고침하면 가족과 기록을 다시 조회한다. [DesignBookmark Date range](https://designbookmark.com/motion#db-date-range)
-- **커뮤니티**는 서버의 공개된 실사용 글과 댓글을 읽고 신고할 수 있다. 글을 누르면 독립된 상세 화면이 열리고 뒤로가기로 목록에 돌아온다. [API 연결 방법](../admin_server/README.md)
+- **분석**은 오늘을 포함한 최근 7일의 합계와 일별 흐름을 요약 카드에 보여준다. 날짜별 이용 기록에서는 최근 7일을 먼저 표시하고 ‘달력 보기’에서 월 달력을 연다. 하루나 기간을 선택하면 앱별 이용시간과 합계를 볼 수 있다. 하루 사용 목표는 요약 카드 아래에서 확인하고 저장한다. [DesignBookmark Date range](https://designbookmark.com/motion#db-date-range)
+- **커뮤니티**는 서버에 공개된 글과 댓글을 표시한다. 글을 누르면 읽기 화면이 열리고, 글이나 댓글의 더보기 메뉴에서 신고할 수 있다. 같은 계정으로 피드를 갱신하는 동안 기존 내용이 표시된다. [API 연결 방법](../admin_server/README.md)
+- **내 정보**의 이용권 카드에서 I-CARE PASS 상품을 비교한다. 가상 구독이 활성화된 로컬 테스트 환경에서 BASIC, BLUE, GOLD를 변경할 수 있다. 계정의 구독 상태는 서버에서 읽으며 실제 결제는 발생하지 않는다. [구독 명세](../docs/docs/06_Business_Model_and_Billing.md)
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
 
 로그인 전, 자녀 미연결, 동의 필요, 수신 기록 없음, 분석 대기, 조회 실패를 화면에서 구분한다. 서버가 이전 리포트를 반환하면 원래 갱신 시각을 함께 표시한다. 디자인 시안은 `--dart-define=ICARE_DESIGN_PREVIEW=true`로 별도 실행한다. 예시 분석의 ‘이틀간의 이용 기록’에서도 같은 캘린더가 열린다. 날짜를 옮기거나 기간을 고르는 동작은 시스템의 동작 줄이기 설정을 따른다.
@@ -19,8 +20,8 @@ A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 �
 
 | 적용 수준 | 레퍼런스 | 아이케어에 가져올 부분 |
 |---|---|---|
-| 부모 앱 적용 | [DesignBookmark · Expand card](https://designbookmark.com/motion#db-expand-card), [Flutter Expansible](https://api.flutter.dev/flutter/widgets/Expansible-class.html) | 홈의 관심사 카드는 선택한 자리에서 260ms 동안 펼쳐지고 접힌다. 동작 줄이기에서는 내용이 즉시 나타난다. |
-| 분석 탭 적용 | [DesignBookmark · Stat card](https://designbookmark.com/motion#db-stat-card) | 수치에 단위와 날짜를 붙인다. 분석 탭의 막대는 마인크래프트의 어제와 오늘 이용시간을 나란히 보여준다. |
+| 부모 앱 적용 | [DesignBookmark · Expand card](https://designbookmark.com/motion#db-expand-card), [Flutter Expansible](https://api.flutter.dev/flutter/widgets/Expansible-class.html) | 홈에서는 선택한 관심사 설명이 제자리에서 열린다. 동작 줄이기에서는 내용이 즉시 나타난다. |
+| 분석 탭 적용 | [iPhone 자녀 스크린 타임](https://support.apple.com/en-qa/guide/child-safety/iqq3w0eqiq1j/27/web/1.0) | 기간과 합계를 먼저 읽고 일별 사용량을 비교한다. 예시에서는 마인크래프트 이용시간을 이틀간 나란히 보여준다. |
 | 부모 앱 적용 | [DesignBookmark · Bottom bar](https://designbookmark.com/motion#db-bottom-bar), [DesignBookmark · Tab pill](https://designbookmark.com/motion#db-tab-pill), [Apple · Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/), [Flutter 패키지](https://pub.dev/packages/liquid_glass_widgets) | 홈·분석·커뮤니티·내 정보를 떠 있는 유리 캡슐에 담았다. 스크롤할 때 카드의 색이 뒤로 비친다. 탭을 누르거나 가로로 끌면 선택 캡슐을 따라 본문이 짧게 전환된다. 다시 돌아온 탭은 기존 스크롤 위치에서 이어진다. |
 | 가족 연결 후속 후보 | [Mobbin · Connecting & Linking](https://mobbin.com/explore/mobile/flows/connecting-linking), [DesignBookmark · Step progress](https://designbookmark.com/motion#db-step-progress) | 부모가 코드를 발급하고 자녀가 입력하는 흐름, 수집 항목 안내, 권한 설정 결과를 순서대로 보여준다. 코드 만료와 권한 거부는 해당 단계에 안내한다. |
 | 상세 탐색 후속 후보 | [Flutter Material Motion · Container transform](https://pub.dev/packages/animations#container-transform), [Animate UI · Accordion](https://animate-ui.com/docs/primitives/radix-ui/accordion) | 전체 화면으로 여는 커뮤니티 글에는 목록 행이 상세로 확장되는 전환이 어울린다. 긴 날짜별 기록은 핵심 근거를 먼저 보여준 뒤 추가로 펼칠 수 있다. |
@@ -43,6 +44,7 @@ Flutter 3.50.1, Dart 3.14, Android 10(API 29) 이상을 사용한다. 저장소 
 | 홈 | `GET /v1/me` → `GET /v1/children/{id}/reports/latest?source=live` | 연결된 자녀, 관심사·설명, 질문, 관측 기간과 리포트 상태 |
 | 분석 | `GET /v1/me` → `GET /v1/children/{id}/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&source=live` | `localDate`, 앱 키 또는 분류, `durationMs` |
 | 커뮤니티 | `GET /v1/posts?source=live` → `GET /v1/posts/{id}?source=live` | 게시글 목록, 원문과 공개 댓글 |
+| I-CARE PASS | `GET /v1/billing/plans`, `GET /v1/me/subscription` | 서버 상품 카탈로그와 보호자 계정의 현재 구독 |
 
 맥에서는 [로컬 부모 앱](http://127.0.0.1:8811/app/)을 연다. Android 디버그 앱의 기본 주소는 `http://127.0.0.1:8811`이다. 아래 명령을 `app` 폴더에서 실행한다.
 

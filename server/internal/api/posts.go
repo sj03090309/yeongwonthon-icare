@@ -13,6 +13,7 @@ import (
 type post struct {
 	ID           string    `json:"id"`
 	AuthorAlias  string    `json:"authorAlias"`
+	AuthorBadge  string    `json:"authorBadge,omitempty"`
 	Source       string    `json:"source"`
 	Title        string    `json:"title"`
 	Tags         []string  `json:"tags"`
@@ -25,6 +26,14 @@ type comment struct {
 	Body string `json:"body"`
 }
 
+const postAuthorBadgeSQL = `COALESCE((
+        SELECT sub.plan_id FROM community_post_authors author
+        JOIN users u ON u.id=author.user_id AND u.role='parent'
+        JOIN subscriptions sub ON sub.user_id=u.id AND sub.status='active' AND sub.plan_id IN ('blue','gold')
+        LEFT JOIN member_state state ON state.user_id=u.id
+        WHERE author.post_id=item.id AND item.source='live' AND COALESCE(state.status,'active')='active'
+    ),'')`
+
 func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.role(w, r, "parent"); !ok {
 		return
@@ -35,9 +44,11 @@ func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	topic, cursor := r.URL.Query().Get("topic"), r.URL.Query().Get("cursor")
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id,author_alias,source,title,tags FROM community_items
-        WHERE kind='post' AND hidden=0 AND (?='' OR source=?) AND (?='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?))
-        ORDER BY created_at DESC,id`, source, source, topic, topic)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT item.id,item.author_alias,item.source,item.title,item.tags,`+postAuthorBadgeSQL+`
+        FROM community_items item
+        WHERE item.kind='post' AND item.hidden=0 AND (?='' OR item.source=?)
+          AND (?='' OR EXISTS(SELECT 1 FROM json_each(item.tags) WHERE value=?))
+        ORDER BY item.created_at DESC,item.id`, source, source, topic, topic)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
@@ -48,7 +59,7 @@ func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p post
 		var tags string
-		if err := rows.Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &tags); err != nil || json.Unmarshal([]byte(tags), &p.Tags) != nil {
+		if err := rows.Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &tags, &p.AuthorBadge); err != nil || json.Unmarshal([]byte(tags), &p.Tags) != nil {
 			writeError(w, 500, "INTERNAL_ERROR")
 			return
 		}
@@ -86,7 +97,10 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(r.Context(), `SELECT id,author_alias,source,title,body,tags FROM community_items WHERE id=? AND kind='post' AND hidden=0 AND (?='' OR source=?)`, r.PathValue("postID"), source, source).Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &p.Body, &tags)
+	err = tx.QueryRowContext(r.Context(), `SELECT item.id,item.author_alias,item.source,item.title,item.body,item.tags,`+postAuthorBadgeSQL+`
+        FROM community_items item
+        WHERE item.id=? AND item.kind='post' AND item.hidden=0 AND (?='' OR item.source=?)`, r.PathValue("postID"), source, source).
+		Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &p.Body, &tags, &p.AuthorBadge)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "NOT_FOUND")
 		return

@@ -1,5 +1,29 @@
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, role TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(plan_id IN ('basic','blue','gold')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status = 'active'),
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS billing_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  request_key TEXT NOT NULL,
+  previous_plan_id TEXT NOT NULL CHECK(previous_plan_id IN ('basic','blue','gold')),
+  plan_id TEXT NOT NULL CHECK(plan_id IN ('basic','blue','gold')),
+  amount_krw INTEGER NOT NULL CHECK(amount_krw >= 0),
+  billing_mode TEXT NOT NULL DEFAULT 'simulated' CHECK(billing_mode = 'simulated'),
+  created_at TEXT NOT NULL,
+  UNIQUE(user_id,request_key)
+);
+-- A successful same-plan request consumes its key without recording a transaction.
+CREATE TABLE IF NOT EXISTS billing_requests (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  request_key TEXT NOT NULL,
+  plan_id TEXT NOT NULL CHECK(plan_id IN ('basic','blue','gold')),
+  PRIMARY KEY(user_id,request_key)
+);
 CREATE TABLE IF NOT EXISTS demo_attempts (client TEXT NOT NULL, attempted_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS families (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, region_code TEXT);
 CREATE TABLE IF NOT EXISTS family_members (family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL UNIQUE REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(family_id,user_id));
@@ -28,6 +52,10 @@ CREATE TABLE IF NOT EXISTS community_items (
   parent_id TEXT REFERENCES community_items(id), title TEXT NOT NULL, body TEXT NOT NULL,
   author_alias TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL,
   created_at INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS community_post_authors (
+  post_id TEXT PRIMARY KEY REFERENCES community_items(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
 );
 INSERT OR IGNORE INTO community_items(id,kind,title,body,author_alias,tags,source,created_at)
 VALUES ('demo-conversation','post','아이와 게임 이야기를 시작해 보세요','오늘 즐거웠던 순간을 편하게 물어보는 대화 예시입니다.','시연용 보호자','["대화","게임"]','synthetic',2),

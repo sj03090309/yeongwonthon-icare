@@ -153,7 +153,6 @@ class _ParentHomeState extends State<ParentHome>
         ? '어제 ${topic.yesterday}분, 오늘 ${topic.today}분. 이틀 모두 같은 게임을 이용했어요.'
         : 'YouTube를 오늘 ${topic.today}분 이용했어요. 확인할 수 있는 범위는 앱 이용시간까지예요.';
     showPanel(topic.title, [
-      Text(topic.description, style: lettering(16)),
       detail('추천 근거', evidence),
       if (topic != Topic.game) detail('오늘 건넬 질문', topic.question),
       detail('함께할 활동', topic.activity),
@@ -224,8 +223,8 @@ class _ParentHomeState extends State<ParentHome>
         Text(title, style: lettering(28, weight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text(
-          '예시 데이터  ·  $refreshedAt',
-          style: lettering(14, color: Palette.muted),
+          index == 1 ? '예시 데이터 · $refreshedAt' : '예시 데이터',
+          style: lettering(13, color: Palette.muted),
         ),
         const SizedBox(height: 18),
         if (index == 1) ...[
@@ -240,16 +239,11 @@ class _ParentHomeState extends State<ParentHome>
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          TopicLinks(onTopic: showTopic),
         ],
         if (index == 2) ...[
-          Text('관심사와 관련된 글', style: lettering(18, weight: FontWeight.w700)),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(CommunityPostPage.exampleTitle),
-            subtitle: const Text('마인크래프트  ·  예시 게시글'),
-            trailing: const Icon(Icons.chevron_right),
+          CommunityListRow(
+            title: CommunityPostPage.exampleTitle,
+            byline: '마인크래프트',
             onTap: () => Navigator.of(context).push<void>(
               MaterialPageRoute(
                 builder: (_) => const CommunityPostPage.example(),
@@ -277,36 +271,22 @@ class _ParentHomeState extends State<ParentHome>
       extendBody: true,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Icon(
-                  Icons.forum_rounded,
-                  color: Palette.brand,
-                  size: 23,
-                ),
-              ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: FadeTransition(
+            opacity: tabOpacity,
+            child: IndexedStack(
+              index: tab,
+              children: [
+                if (community case final connection?)
+                  insights(0, connection)
+                else
+                  HomeBody(onTopic: showTopic),
+                for (var i = 1; i < ParentTabBar.tabs.length; i++)
+                  Builder(builder: (context) => secondaryTab(context, i)),
+              ],
             ),
-            Expanded(
-              child: FadeTransition(
-                opacity: tabOpacity,
-                child: IndexedStack(
-                  index: tab,
-                  children: [
-                    if (community case final connection?)
-                      insights(0, connection)
-                    else
-                      const HomeBody(),
-                    for (var i = 1; i < ParentTabBar.tabs.length; i++)
-                      Builder(builder: (context) => secondaryTab(context, i)),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
       bottomNavigationBar: ParentTabBar(

@@ -11,6 +11,9 @@ typedef _Json = Map<String, dynamic>;
 String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+DateTime _calendarDate(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
 typedef _Reading = ({
   List<String> children,
   Map<String, String> childNames,
@@ -62,10 +65,13 @@ class _FamilyInsightsState extends State<FamilyInsights>
   @override
   void didUpdateWidget(FamilyInsights old) {
     super.didUpdateWidget(old);
-    if (old.visible != widget.visible ||
-        old.supportId != widget.supportId ||
+    if (old.supportId != widget.supportId ||
         old.childId != widget.childId ||
-        old.connection != widget.connection) {
+        old.connection != widget.connection ||
+        old.analysis != widget.analysis) {
+      reading = null;
+      reload();
+    } else if (!old.visible && widget.visible) {
       reload();
     }
   }
@@ -174,11 +180,18 @@ class _FamilyInsightsState extends State<FamilyInsights>
               child: const Text('내 정보에서 로그인'),
             ),
           ),
-        ] else if (widget.visible)
+        ] else if (reading != null)
           FutureBuilder<_Reading>(
+            key: ValueKey((
+              widget.connection,
+              widget.supportId,
+              widget.childId,
+              analysis,
+            )),
             future: reading,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) {
+              if (snap.connectionState != ConnectionState.done &&
+                  !snap.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
               if (snap.hasError) {
@@ -232,10 +245,16 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       style: lettering(14, color: Palette.muted),
                     ),
                   const SizedBox(height: 15),
+                  if (result.error != null)
+                    Text(result.error!, style: lettering(15))
+                  else if (analysis)
+                    _Usage(result.data!, from: result.from, to: result.to)
+                  else
+                    _Report(result.data!, key: ValueKey(result.child)),
                   if (analysis)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: OutlinedButton(
+                      child: TextButton(
                         onPressed: () => showDialog<void>(
                           context: context,
                           builder: (_) => _GoalDialog(
@@ -246,12 +265,6 @@ class _FamilyInsightsState extends State<FamilyInsights>
                         child: const Text('사용 목표'),
                       ),
                     ),
-                  if (result.error != null)
-                    Text(result.error!, style: lettering(15))
-                  else if (analysis)
-                    _Usage(result.data!, from: result.from, to: result.to)
-                  else
-                    _Report(result.data!, key: ValueKey(result.child)),
                 ],
               );
             },
@@ -340,7 +353,7 @@ class _GoalDialogState extends State<_GoalDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('저장한 목표는 기기에서 자동으로 제한하지 않아요.'),
+          const Text('목표는 확인용이에요.\n기기 사용을 자동으로 제한하지 않아요.'),
           TextField(
             controller: minutes,
             enabled: !busy && loaded,
@@ -384,6 +397,13 @@ class _Report extends StatelessWidget {
         ?.toLocal();
     final period = data['period'] as _Json?;
     final refresh = data['refreshStatus'] as String?;
+    final stale = data['stale'] == true;
+    final contextLine = [
+      if (generated != null)
+        '${stale ? '이전 리포트' : '갱신'} ${_date(generated)} '
+            '${generated.hour.toString().padLeft(2, '0')}:${generated.minute.toString().padLeft(2, '0')}',
+      if (period != null) '관측 ${period['from']} ~ ${period['to']}',
+    ].join(' · ');
     final interests = (data['interests'] as List? ?? []).cast<_Json>();
     final questions = (data['actions'] as List? ?? [])
         .cast<_Json>()
@@ -394,47 +414,70 @@ class _Report extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('요즘 관심사', style: lettering(20, weight: FontWeight.w800)),
-        if (generated != null)
-          Text(
-            '${data['stale'] == true ? '이전 리포트' : '리포트 갱신'} · ${_date(generated)} ${generated.hour.toString().padLeft(2, '0')}:${generated.minute.toString().padLeft(2, '0')}',
-            style: lettering(13, color: Palette.muted),
-          ),
-        if (period != null)
-          Text(
-            '관측 기간  ${period['from']} ~ ${period['to']}',
-            style: lettering(13, color: Palette.muted),
-          ),
-        const SizedBox(height: 12),
+        Text('요즘 관심사', style: lettering(18, weight: FontWeight.w700)),
+        if (stale && contextLine.isNotEmpty)
+          Text(contextLine, style: lettering(13, color: Palette.muted)),
         if (status != 'ready') Text(statusText(status), style: lettering(16)),
-        if (data['stale'] == true && refresh != null && refresh != status)
+        if (stale && refresh != null && refresh != status)
           Text(statusText(refresh), style: lettering(14, color: Palette.muted)),
-        for (final interest in interests)
-          Card(
+        if (interests.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Material(
             color: Palette.white,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ExpansionTile(
-              key: PageStorageKey('${key}_${interest['keyword']}'),
-              title: Text(
-                interest['keyword'] as String,
-                style: lettering(18, weight: FontWeight.w700),
-              ),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              expandedAlignment: Alignment.centerLeft,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
               children: [
-                Text(interest['description'] as String, style: lettering(15)),
+                for (var index = 0; index < interests.length; index++) ...[
+                  if (index > 0)
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                  ExpansionTile(
+                    key: PageStorageKey((key, interests[index]['keyword'])),
+                    title: Text(
+                      interests[index]['keyword'] as String,
+                      style: lettering(
+                        index == 0 ? 19 : 16,
+                        weight: index == 0 ? FontWeight.w700 : FontWeight.w600,
+                      ),
+                    ),
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    expansionAnimationStyle:
+                        MediaQuery.disableAnimationsOf(context)
+                        ? AnimationStyle.noAnimation
+                        : const AnimationStyle(
+                            duration: Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                          ),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    expandedAlignment: Alignment.centerLeft,
+                    children: [
+                      KoreanText(
+                        interests[index]['description'] as String,
+                        style: lettering(15, color: Palette.muted),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
+        ],
         if (questions.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
           ConversationCard(question: questions.first),
+        ],
+        if (!stale && contextLine.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(contextLine, style: lettering(13, color: Palette.muted)),
         ],
         if (situation != null && situation.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 14),
-            child: Text(situation, style: lettering(14, color: Palette.muted)),
+            child: KoreanText(
+              situation,
+              style: lettering(14, color: Palette.muted),
+            ),
           ),
       ],
     );
@@ -448,15 +491,21 @@ class _Usage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final first = DateTime.parse(from);
-    final last = DateTime.parse(to);
+    final first = _calendarDate(DateTime.parse(from));
+    final last = _calendarDate(DateTime.parse(to));
     final byDay = <DateTime, List<({String name, int? durationMs})>>{};
     for (final item in (data['usage'] as List).cast<_Json>()) {
-      final date = DateTime.tryParse(item['localDate'] as String? ?? '');
-      if (date == null || date.isBefore(first) || date.isAfter(last)) continue;
+      final parsed = DateTime.tryParse(item['localDate'] as String? ?? '');
+      if (parsed == null) continue;
+      final date = _calendarDate(parsed);
+      if (date.isBefore(first) || date.isAfter(last)) continue;
       final app = item['appKey'] as String?;
       (byDay[date] ??= []).add((
-        name: app?.isNotEmpty == true ? app! : item['category'] as String,
+        name: app?.isNotEmpty == true
+            ? app!
+            : item['category'] == 'other'
+            ? '기타'
+            : item['category'] as String,
         durationMs: item['durationMs'] as int?,
       ));
     }
@@ -465,7 +514,7 @@ class _Usage extends StatelessWidget {
     ];
     final total = totalUsageMs(days.map((day) => day.totalMs));
     return Material(
-      color: Palette.blue,
+      color: Palette.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -489,25 +538,105 @@ class _Usage extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '최근 7일 이용 기록',
-                      style: lettering(20, weight: FontWeight.w800),
+                      style: lettering(15, weight: FontWeight.w700),
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded, size: 21),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 21,
+                    color: Palette.muted,
+                  ),
                 ],
               ),
-              const SizedBox(height: 3),
-              Text('$from ~ $to', style: lettering(13, color: Palette.muted)),
-              const SizedBox(height: 11),
-              Text(
-                days.isEmpty
-                    ? '이 기간에 수신한 이용 기록이 없어요.'
-                    : '기록 ${days.length}일 · ${formatUsageDuration(total)}',
-                style: lettering(16, weight: FontWeight.w700),
-              ),
+              const SizedBox(height: 6),
+              if (days.isEmpty)
+                Text('이 기간에 수신한 이용 기록이 없어요.', style: lettering(16))
+              else ...[
+                Text(
+                  formatUsageDuration(total),
+                  style: lettering(
+                    total == null ? 19 : 29,
+                    weight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '기록 ${days.length}일 · ${first.month}월 ${first.day}일–${last.month}월 ${last.day}일',
+                  style: lettering(13, color: Palette.muted),
+                ),
+                const SizedBox(height: 12),
+                _WeekUsageBars(first: first, last: last, days: days),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WeekUsageBars extends StatelessWidget {
+  const _WeekUsageBars({
+    required this.first,
+    required this.last,
+    required this.days,
+  });
+
+  final DateTime first, last;
+  final List<UsageDay> days;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = {for (final day in days) day.date: day.totalMs};
+    final peak = totals.values.nonNulls.fold(
+      0,
+      (peak, value) => value > peak ? value : peak,
+    );
+    const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
+    return Row(
+      children: [
+        for (
+          var date = first;
+          !date.isAfter(last);
+          date = date.add(const Duration(days: 1))
+        )
+          Expanded(
+            child: Semantics(
+              label:
+                  '${date.month}월 ${date.day}일, '
+                  '${totals.containsKey(date) ? formatUsageDuration(totals[date]) : '기록 없음'}',
+              excludeSemantics: true,
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 32,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Container(
+                        height: totals[date] == null || peak == 0
+                            ? 2
+                            : (32 * totals[date]! / peak).clamp(2.0, 32.0),
+                        width: 15,
+                        decoration: BoxDecoration(
+                          color: totals[date] == null
+                              ? Palette.line
+                              : Palette.brand,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    weekdays[date.weekday - 1],
+                    style: lettering(11, color: Palette.muted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

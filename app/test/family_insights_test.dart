@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var linked = false, consent = true;
+    Completer<void>? usageResponse;
     final reads = <Uri>[];
     final api = CommunityConnection(
       'http://localhost',
@@ -50,6 +52,7 @@ void main() {
               ],
             };
           case '/v1/children/b/usage':
+            await usageResponse?.future;
             if (consent) {
               data = {
                 'source': 'live',
@@ -122,14 +125,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('하늘'), findsOneWidget);
     expect(find.text('서버 관심사'), findsOneWidget);
-    expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
+    final conversation = find.byWidgetPredicate(
+      (widget) => widget is Text && widget.semanticsLabel == '어떤 점이 재미있었어?',
+    );
+    expect(conversation, findsOneWidget);
     await tester.tap(find.text('서버 관심사'));
     await tester.pumpAndSettle();
-    expect(find.text('최근에 받은 관측 기록'), findsOneWidget);
-    expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && widget.semanticsLabel == '최근에 받은 관측 기록',
+      ),
+      findsOneWidget,
+    );
+    expect(conversation, findsOneWidget);
     await tester.pumpWidget(screen(true));
     await tester.pumpAndSettle();
-    expect(find.text('기록 2일 · 1분 24초'), findsOneWidget);
+    expect(find.text('1분 24초'), findsOneWidget);
+    expect(find.textContaining('기록 2일'), findsOneWidget);
     expect(find.text('읽기'), findsNothing);
     final usage = reads.last;
     await tester.tap(find.text('최근 7일 이용 기록'));
@@ -147,11 +159,6 @@ void main() {
               ) ??
               false),
     );
-    final end = DateTime.parse(usage.queryParameters['to']!);
-    if (start.month != end.month) {
-      await tester.tap(find.byTooltip('이전 달'));
-      await tester.pumpAndSettle();
-    }
     await tester.tap(startDay);
     await tester.pumpAndSettle();
     expect(find.text('기록된 이용시간 0분'), findsOneWidget);
@@ -173,7 +180,12 @@ void main() {
       isTrue,
     );
     consent = false;
+    final pending = usageResponse = Completer<void>();
     await tester.tap(find.byTooltip('새로고침'));
+    await tester.pump();
+    expect(find.text('1분 24초'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    pending.complete();
     await tester.pumpAndSettle();
     expect(find.textContaining('공유에 동의해야'), findsOneWidget);
     expect(find.text('1분 24초'), findsNothing);

@@ -30,12 +30,15 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
   static const _push = SpringDescription(mass: 1, stiffness: 420, damping: 41);
   static const _markDuration = Duration(milliseconds: 190);
   static const _cellHeight = 48.0;
+  static const _weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 
   late final _records = {for (final day in widget.days) day.date: day};
   late final _through = _dateOf(widget.through);
   late final _from = widget.from == null ? null : _dateOf(widget.from!);
   late DateTime _day = _through;
+  late DateTime _weekEnd = _through;
   late DateTime _month = _monthOf(_day);
+  bool _showMonth = false;
   DateTime? _outgoingMonth;
   int _direction = 1;
   late final _pushProgress = AnimationController.unbounded(
@@ -72,6 +75,9 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
   static String _monthLabel(DateTime month) => '${month.year}년 ${month.month}월';
 
   bool get _reduceMotion => MediaQuery.disableAnimationsOf(context);
+  DateTime get _weekStart => _weekEnd.subtract(const Duration(days: 6));
+  DateTime get _visibleWeekStart =>
+      _from != null && _from.isAfter(_weekStart) ? _from : _weekStart;
 
   @override
   void dispose() {
@@ -107,6 +113,28 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
   bool _monthAvailable(DateTime month) =>
       !month.isAfter(_monthOf(_through)) &&
       (_from == null || !month.isBefore(_monthOf(_from)));
+
+  void _toggleMonth() {
+    final selected = _selection()?.$2 ?? _weekEnd;
+    setState(() {
+      if (_showMonth) {
+        if (selected.isBefore(_weekStart) || selected.isAfter(_weekEnd)) {
+          _weekEnd = selected.add(const Duration(days: 6));
+          if (_weekEnd.isAfter(_through)) _weekEnd = _through;
+        }
+      } else {
+        _month = _monthOf(selected);
+      }
+      _showMonth = !_showMonth;
+      _outgoingMonth = null;
+      _preview = null;
+      _dragOrigin = null;
+      _dragging = false;
+    });
+    _pushProgress.value = 1;
+    _titleProgress.value = 1;
+    _rows.value = _rowCount(_month).toDouble();
+  }
 
   void _changeMonth(int step) {
     final target = DateTime.utc(_month.year, _month.month + step);
@@ -198,88 +226,172 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('날짜별 이용 기록')),
-    body: SafeArea(
-      top: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
-            child: Text(
-              _from == null
-                  ? '${widget.sourceLabel} · ${_shortDate(_through)} 기준'
-                  : '${widget.sourceLabel} · ${_shortDate(_from)} ~ ${_shortDate(_through)}',
-              style: lettering(13, color: Palette.muted),
+  Widget build(BuildContext context) {
+    final selection = _selection();
+    final results = selection == null
+        ? null
+        : _UsageResults(selection: selection, records: _records);
+    return Scaffold(
+      appBar: AppBar(title: const Text('날짜별 이용 기록')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.sourceLabel,
+                    style: lettering(13, color: Palette.muted),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _toggleMonth,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: Text(_showMonth ? '달력 접기' : '달력 보기'),
+                ),
+              ],
             ),
-          ),
-          Material(
-            color: Palette.white,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _monthHeader(),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      for (final weekday in ['월', '화', '수', '목', '금', '토', '일'])
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              weekday,
-                              style: lettering(12, color: Palette.muted),
-                            ),
-                          ),
+            Material(
+              color: Palette.white,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_showMonth) ...[
+                      _monthHeader(),
+                      _weekdayLabels(_weekdays),
+                      _calendarGrid(),
+                    ] else ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                        child: Text(
+                          '${_shortDate(_visibleWeekStart)} ~ ${_shortDate(_weekEnd)}',
+                          style: lettering(13, weight: FontWeight.w600),
                         ),
+                      ),
+                      _weekPicker(),
                     ],
-                  ),
-                  const SizedBox(height: 3),
-                  _calendarGrid(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      children: [
-                        for (final range in [false, true])
-                          ChoiceChip(
-                            key: ValueKey(
-                              range ? 'usage-range-mode' : 'usage-day-mode',
-                            ),
-                            label: Text(range ? '기간 선택' : '하루 선택'),
-                            selected: _rangeMode == range,
-                            onSelected: (_) => _setMode(range),
-                            selectedColor: Palette.mint,
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (_rangeMode)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                      child: Text(
-                        _anchor == null
-                            ? '시작 날짜를 선택하세요.'
-                            : _end == null
-                            ? '종료 날짜를 선택하세요.'
-                            : '날짜를 눌러 기간을 다시 선택할 수 있어요.',
-                        style: lettering(12, color: Palette.muted),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final range in [false, true])
+                            ChoiceChip(
+                              key: ValueKey(
+                                range ? 'usage-range-mode' : 'usage-day-mode',
+                              ),
+                              label: Text(range ? '기간 선택' : '하루 선택'),
+                              showCheckmark: false,
+                              selected: _rangeMode == range,
+                              onSelected: (_) => _setMode(range),
+                              selectedColor: Palette.mint,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                ],
+                    if (_rangeMode && (_anchor == null || _end == null))
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+                        child: Text(
+                          _anchor == null ? '시작 날짜를 선택하세요.' : '종료 날짜를 선택하세요.',
+                          style: lettering(12, color: Palette.muted),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          _UsageResults(selection: _selection(), records: _records),
-        ],
+            if (results != null) ...[
+              const SizedBox(height: 20),
+              if (_reduceMotion)
+                results
+              else
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(selection),
+                  tween: Tween(begin: .68, end: 1),
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  child: results,
+                  builder: (context, value, child) =>
+                      Opacity(opacity: value, child: child),
+                ),
+            ],
+          ],
+        ),
       ),
-    ),
+    );
+  }
+
+  Widget _weekdayLabels(List<String> labels) => Row(
+    children: [
+      for (final label in labels)
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, style: lettering(12, color: Palette.muted)),
+          ),
+        ),
+    ],
   );
+
+  Widget _weekPicker() {
+    final dates = [
+      for (var day = 0; day < 7; day++) _weekStart.add(Duration(days: day)),
+    ];
+    final (first, last) = _selection(withPreview: true) ?? (null, null);
+    final preview = _rangeMode && _end == null && _preview != null;
+    return Column(
+      children: [
+        _weekdayLabels([
+          for (final date in dates)
+            _dateAvailable(date) ? _weekdays[date.weekday - 1] : '',
+        ]),
+        const SizedBox(height: 3),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            DateTime? dateAt(Offset position) {
+              final col = (position.dx * 7 / constraints.maxWidth).floor();
+              if (col < 0 || col > 6) return null;
+              return _dateAvailable(dates[col]) ? dates[col] : null;
+            }
+
+            return _rangeInput(
+              dateAt: dateAt,
+              horizontal: true,
+              child: SizedBox(
+                height: _cellHeight,
+                child: Row(
+                  children: [
+                    for (final (col, date) in dates.indexed)
+                      Expanded(
+                        child: _dateAvailable(date)
+                            ? _dayCell(
+                                date,
+                                first: first,
+                                last: last,
+                                col: col,
+                                preview: preview,
+                                interactive: true,
+                              )
+                            : const SizedBox.expand(),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
 
   Widget _monthHeader() => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -331,65 +443,87 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
     builder: (context, constraints) {
       final width = constraints.maxWidth;
       final animate = !_reduceMotion;
-      return MouseRegion(
-        onHover: _rangeMode && !_dragging
-            ? (event) => _hoverDay(_dateAt(event.localPosition, width))
-            : null,
-        onExit: _rangeMode && !_dragging ? (_) => _hoverDay(null) : null,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onPanDown: _rangeMode
-              ? (event) => _dragOrigin = _dateAt(event.localPosition, width)
-              : null,
-          onPanStart: _rangeMode ? (_) => _startDrag() : null,
-          onPanUpdate: _rangeMode
-              ? (event) {
-                  if (_dragging) _hoverDay(_dateAt(event.localPosition, width));
-                }
-              : null,
-          onPanEnd: _rangeMode ? (_) => _finishDrag(save: true) : null,
-          onPanCancel: _rangeMode ? () => _finishDrag(save: false) : null,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_pushProgress, _rows]),
-            child: _monthGrid(_month, interactive: true),
-            builder: (context, child) {
-              final progress = animate
-                  ? _pushProgress.value.clamp(0.0, 1.0)
-                  : 1.0;
-              final rows = animate ? _rows.value : _rowCount(_month).toDouble();
-              final outgoing = _outgoingMonth;
-              return SizedBox(
-                height: rows * _cellHeight,
-                child: Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    if (outgoing != null && progress < .999)
-                      Positioned(
-                        top: 0,
-                        left: -progress * _direction * width,
-                        width: width,
-                        child: ExcludeSemantics(
-                          child: Opacity(
-                            opacity: 1 - progress,
-                            child: _monthGrid(outgoing, interactive: false),
-                          ),
-                        ),
-                      ),
+      return _rangeInput(
+        dateAt: (offset) => _dateAt(offset, width),
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_pushProgress, _rows]),
+          child: _monthGrid(_month, interactive: true),
+          builder: (context, child) {
+            final progress = animate
+                ? _pushProgress.value.clamp(0.0, 1.0)
+                : 1.0;
+            final rows = animate ? _rows.value : _rowCount(_month).toDouble();
+            final outgoing = _outgoingMonth;
+            return SizedBox(
+              height: rows * _cellHeight,
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  if (outgoing != null && progress < .999)
                     Positioned(
                       top: 0,
-                      left: (1 - progress) * _direction * width,
+                      left: -progress * _direction * width,
                       width: width,
-                      child: Opacity(opacity: .4 + .6 * progress, child: child),
+                      child: ExcludeSemantics(
+                        child: Opacity(
+                          opacity: 1 - progress,
+                          child: _monthGrid(outgoing, interactive: false),
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
+                  Positioned(
+                    top: 0,
+                    left: (1 - progress) * _direction * width,
+                    width: width,
+                    child: Opacity(opacity: .4 + .6 * progress, child: child),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
     },
   );
+
+  Widget _rangeInput({
+    required DateTime? Function(Offset position) dateAt,
+    required Widget child,
+    bool horizontal = false,
+  }) {
+    if (!_rangeMode) return child;
+    void begin(DragDownDetails details) {
+      _dragOrigin = dateAt(details.localPosition);
+    }
+
+    void update(DragUpdateDetails details) {
+      if (_dragging) _hoverDay(dateAt(details.localPosition));
+    }
+
+    void end(DragEndDetails details) => _finishDrag(save: true);
+    void cancel() => _finishDrag(save: false);
+
+    return MouseRegion(
+      onHover: _dragging
+          ? null
+          : (event) => _hoverDay(dateAt(event.localPosition)),
+      onExit: _dragging ? null : (_) => _hoverDay(null),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanDown: horizontal ? null : begin,
+        onPanStart: horizontal ? null : (_) => _startDrag(),
+        onPanUpdate: horizontal ? null : update,
+        onPanEnd: horizontal ? null : end,
+        onPanCancel: horizontal ? null : cancel,
+        onHorizontalDragDown: horizontal ? begin : null,
+        onHorizontalDragStart: horizontal ? (_) => _startDrag() : null,
+        onHorizontalDragUpdate: horizontal ? update : null,
+        onHorizontalDragEnd: horizontal ? end : null,
+        onHorizontalDragCancel: horizontal ? cancel : null,
+        child: child,
+      ),
+    );
+  }
 
   Widget _monthGrid(DateTime month, {required bool interactive}) {
     final span = _selection(withPreview: true);
@@ -404,7 +538,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
               children: [
                 for (var col = 0; col < 7; col++)
                   Expanded(
-                    child: _dayCell(
+                    child: _monthCell(
                       month,
                       row * 7 + col - _offset(month) + 1,
                       first: first,
@@ -421,7 +555,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
     );
   }
 
-  Widget _dayCell(
+  Widget _monthCell(
     DateTime month,
     int number, {
     required DateTime? first,
@@ -431,7 +565,28 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
     required bool interactive,
   }) {
     if (number < 1 || number > _length(month)) return const SizedBox.expand();
-    final date = DateTime.utc(month.year, month.month, number);
+    return _dayCell(
+      DateTime.utc(month.year, month.month, number),
+      first: first,
+      last: last,
+      col: col,
+      preview: preview,
+      interactive: interactive,
+      firstInMonth: number == 1,
+      lastInMonth: number == _length(month),
+    );
+  }
+
+  Widget _dayCell(
+    DateTime date, {
+    required DateTime? first,
+    required DateTime? last,
+    required int col,
+    required bool preview,
+    required bool interactive,
+    bool firstInMonth = false,
+    bool lastInMonth = false,
+  }) {
     final selectable = _dateAvailable(date);
     final picked =
         first != null && !date.isBefore(first) && !date.isAfter(last!);
@@ -475,11 +630,10 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                     decoration: BoxDecoration(
                       color: markFill,
                       borderRadius: BorderRadius.horizontal(
-                        left: date == first || number == 1 || col == 0
+                        left: date == first || firstInMonth || col == 0
                             ? cap
                             : Radius.zero,
-                        right:
-                            date == last || number == _length(month) || col == 6
+                        right: date == last || lastInMonth || col == 6
                             ? cap
                             : Radius.zero,
                       ),
@@ -487,14 +641,17 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                   ),
                 ),
               ),
-              Text(
-                '$number',
-                style: lettering(
-                  14,
-                  color: selectable
-                      ? Palette.ink
-                      : Palette.muted.withValues(alpha: .56),
-                  weight: picked ? FontWeight.w700 : FontWeight.w500,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${date.day}',
+                  style: lettering(
+                    14,
+                    color: selectable
+                        ? Palette.ink
+                        : Palette.muted.withValues(alpha: .56),
+                    weight: picked ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
               AnimatedScale(
@@ -508,9 +665,10 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                       color: Palette.forest,
                       shape: BoxShape.circle,
                     ),
-                    child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
                       child: Text(
-                        '$number',
+                        '${date.day}',
                         style: lettering(
                           14,
                           color: Palette.white,
@@ -545,22 +703,17 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
 class _UsageResults extends StatelessWidget {
   const _UsageResults({required this.selection, required this.records});
 
-  final (DateTime, DateTime)? selection;
+  final (DateTime, DateTime) selection;
   final Map<DateTime, UsageDay> records;
 
   @override
   Widget build(BuildContext context) {
-    final span = selection;
-    if (span == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Text(
-          '기간을 선택하면 이용 기록이 표시돼요.',
-          style: lettering(14, color: Palette.muted),
-        ),
-      );
-    }
-    final (first, last) = span;
+    final (first, last) = selection;
+    final isRange = first != last;
+    final firstLabel = _UsageCalendarPageState._shortDate(first);
+    final title = isRange
+        ? '$firstLabel ~ ${_UsageCalendarPageState._shortDate(last)}'
+        : firstLabel;
     final days =
         records.values
             .where(
@@ -574,83 +727,79 @@ class _UsageResults extends StatelessWidget {
     );
     return Semantics(
       liveRegion: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (first != last)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${_UsageCalendarPageState._shortDate(first)} ~ ${_UsageCalendarPageState._shortDate(last)}',
-                    style: lettering(18, weight: FontWeight.w800),
-                  ),
-                  if (days.isNotEmpty)
-                    Text(
-                      '기록된 이용시간 $total · ${days.length}/$spanDays일 기록',
-                      style: lettering(13, color: Palette.muted),
-                    ),
-                ],
-              ),
-            ),
-          if (days.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Text(
-                first == last
-                    ? '${_UsageCalendarPageState._shortDate(first)}에는 이용 기록이 없어요.'
-                    : '선택한 기간에 이용 기록이 없어요.',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isRange || days.isNotEmpty)
+              Text(title, style: lettering(17, weight: FontWeight.w700)),
+            if (days.isEmpty)
+              Text(
+                isRange ? '선택한 기간에 이용 기록이 없어요.' : '$firstLabel에는 이용 기록이 없어요.',
                 style: lettering(15, color: Palette.muted),
+              )
+            else ...[
+              const SizedBox(height: 3),
+              Text.rich(
+                TextSpan(
+                  text: '기록된 이용시간 ',
+                  children: [
+                    TextSpan(
+                      text: total,
+                      style: lettering(24, weight: FontWeight.w800),
+                    ),
+                    if (isRange)
+                      TextSpan(text: ' · ${days.length}/$spanDays일 기록'),
+                  ],
+                ),
+                style: lettering(13, color: Palette.muted),
               ),
-            ),
-          for (final day in days)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Material(
-                color: Palette.white,
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              const SizedBox(height: 12),
+            ],
+            for (final (index, day) in days.indexed) ...[
+              if (index != 0) const Divider(height: 20, color: Palette.line),
+              if (isRange)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Wrap(
+                    spacing: 8,
                     children: [
                       Text(
                         _UsageCalendarPageState._shortDate(day.date),
-                        style: lettering(17, weight: FontWeight.w800),
+                        style: lettering(15, weight: FontWeight.w700),
                       ),
                       Text(
-                        '기록된 이용시간 ${formatUsageDuration(day.totalMs)}',
-                        style: lettering(
-                          13,
-                          weight: FontWeight.w700,
-                          color: Palette.forest,
-                        ),
+                        formatUsageDuration(day.totalMs),
+                        style: lettering(14, color: Palette.muted),
                       ),
-                      const SizedBox(height: 8),
-                      for (final app in day.apps)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(app.name, style: lettering(14)),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                formatUsageDuration(app.durationMs),
-                                style: lettering(14, weight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                        ),
                     ],
                   ),
                 ),
-              ),
-            ),
-        ],
+              for (final app in day.apps)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Text(app.name, style: lettering(15)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          formatUsageDuration(app.durationMs),
+                          textAlign: TextAlign.end,
+                          style: lettering(15, weight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }

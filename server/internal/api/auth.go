@@ -42,19 +42,29 @@ func writeError(w http.ResponseWriter, status int, code string) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 128*1024)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(dst); err != nil {
-		decodeError(w, err)
-		return false
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
+	if err := decodeJSON(w, r, dst); err != nil {
 		decodeError(w, err)
 		return false
 	}
 	return true
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 128*1024)
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(dst); err != nil {
+		return err
+	}
+	var extra any
+	err := d.Decode(&extra)
+	if err == nil {
+		return errors.New("request contains multiple JSON values")
+	}
+	if err == io.EOF {
+		return nil
+	}
+	return err
 }
 
 func decodeError(w http.ResponseWriter, err error) {
@@ -262,6 +272,16 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes, "serverTimeUtcMs": time.Now().UnixMilli(),
-		"children": children, "capabilities": map[string]any{"usageCollectionConsent": usageConsent, "usageGoalEnforcement": "unsupported"}})
+	profile := map[string]any{"id": u.ID, "role": u.Role, "family": family, "scopes": scopes,
+		"children": children, "capabilities": map[string]any{"usageCollectionConsent": usageConsent, "usageGoalEnforcement": "unsupported"}}
+	if u.Role == "parent" {
+		subscription, err := readSubscription(r.Context(), s.db, u.ID)
+		if err != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+		profile["subscription"] = subscription
+	}
+	profile["serverTimeUtcMs"] = time.Now().UnixMilli()
+	writeJSON(w, 200, profile)
 }
