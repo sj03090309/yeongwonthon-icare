@@ -41,13 +41,18 @@ class ActivityCollector {
           item['toUtcMs'] is! int) {
         throw const FormatException('invalid collection period');
       }
-      final from = item['fromUtcMs'] as int, to = item['toUtcMs'] as int;
+      final from = item['fromUtcMs'] as int,
+          originalTo = item['toUtcMs'] as int;
       if (from < 0 ||
-          from >= to ||
+          from >= originalTo ||
           (previousEnd != null && previousEnd != from)) {
         throw const FormatException('invalid collection period');
       }
-      previousEnd = to;
+      previousEnd = originalTo;
+      if (latestUtcMs != null && from >= latestUtcMs) continue;
+      final to = latestUtcMs != null && latestUtcMs < originalTo
+          ? latestUtcMs
+          : originalTo;
       final result = await _bridge.queryDailyUsage(
         fromUtcMs: from,
         toUtcMs: to,
