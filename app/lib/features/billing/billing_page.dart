@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../parent_home/design.dart';
+import '../parent_home/recovery_notice.dart';
 import 'billing_data.dart';
 import 'plan_switch.dart';
 
@@ -31,7 +32,7 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
     builder: (context, _) {
       if (!widget.data.connected) return const SizedBox.shrink();
       final current = widget.data.subscription;
-      final error = widget.data.subscriptionError;
+      final failure = widget.data.subscriptionFailure;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -62,11 +63,13 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                               'I-CARE PASS',
                               style: lettering(18, weight: FontWeight.w700),
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              error ?? '이용권을 확인하고 있어요.',
-                              style: lettering(14, color: Palette.muted),
-                            ),
+                            if (failure == null) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                '이용권을 확인하고 있어요.',
+                                style: lettering(14, color: Palette.muted),
+                              ),
+                            ],
                           ] else ...[
                             Wrap(
                               spacing: 8,
@@ -111,13 +114,19 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
               ),
             ),
           ),
-          if (error != null)
-            TextButton(
-              onPressed: widget.data.loadingSubscription
+          if (failure != null) ...[
+            const SizedBox(height: 10),
+            RecoveryNotice.forFailure(
+              failure,
+              title: '현재 이용권을 확인하지 못했어요',
+              previousContent: current == null
                   ? null
-                  : widget.data.refreshSubscription,
-              child: const Text('이용권 다시 조회'),
+                  : '마지막으로 확인한 이용권을 표시하고 있어요.',
+              onRetry: widget.data.refreshSubscription,
+              retryLabel: '이용권 다시 조회',
+              retryingLabel: '이용권 조회 중…',
             ),
+          ],
         ],
       );
     },
@@ -258,7 +267,8 @@ class _BillingPageState extends State<BillingPage> {
       final selected =
           _selected ?? data.pendingTarget ?? active ?? BillingPlanId.basic;
       final plan = catalog?.plans.firstWhere((plan) => plan.id == selected);
-      final error = data.subscriptionError ?? data.catalogError;
+      final subscriptionFailure = data.subscriptionFailure;
+      final readFailure = subscriptionFailure ?? data.catalogFailure;
       final loading = data.loadingCatalog || data.loadingSubscription;
       final pending = data.pendingTarget;
 
@@ -278,16 +288,26 @@ class _BillingPageState extends State<BillingPage> {
                   weight: FontWeight.w700,
                 ),
               ),
-              if (error != null || data.changeError != null) ...[
+              if (readFailure != null) ...[
+                const SizedBox(height: 12),
+                RecoveryNotice.forFailure(
+                  readFailure,
+                  title: subscriptionFailure != null
+                      ? '현재 이용권을 확인하지 못했어요'
+                      : '플랜을 불러오지 못했어요',
+                  onRetry: data.changing ? null : data.refreshPass,
+                  retryLabel: '다시 조회',
+                  retryingLabel: '조회 중…',
+                ),
+              ],
+              if (data.changeError case final changeError?) ...[
                 const SizedBox(height: 12),
                 Semantics(
                   liveRegion: true,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (error != null) Text(error),
-                      if (data.changeError case final changeError?)
-                        Text(changeError),
+                      Text(changeError),
                       if (pending != null)
                         Text('${pending.label} 변경 요청의 결과를 다시 확인할 수 있어요.'),
                     ],
@@ -295,12 +315,13 @@ class _BillingPageState extends State<BillingPage> {
                 ),
                 Wrap(
                   children: [
-                    TextButton(
-                      onPressed: loading || data.changing
-                          ? null
-                          : data.refreshPass,
-                      child: const Text('다시 조회'),
-                    ),
+                    if (readFailure == null)
+                      TextButton(
+                        onPressed: loading || data.changing
+                            ? null
+                            : data.refreshPass,
+                        child: const Text('다시 조회'),
+                      ),
                     if (pending != null)
                       TextButton(
                         onPressed: loading || data.changing
@@ -311,7 +332,7 @@ class _BillingPageState extends State<BillingPage> {
                   ],
                 ),
               ],
-              if (catalog == null && error == null) ...[
+              if (catalog == null && readFailure == null) ...[
                 const SizedBox(height: 30),
                 const Center(child: CircularProgressIndicator()),
               ],

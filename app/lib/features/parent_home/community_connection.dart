@@ -15,6 +15,8 @@ import '../billing/billing_data.dart';
 import '../billing/billing_page.dart';
 import 'community_post_page.dart';
 import 'design.dart';
+import 'recovery_notice.dart';
+import 'request_failure.dart';
 import 'session_store.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -54,9 +56,12 @@ class CommunityConnection extends ChangeNotifier {
   String? _token, supportId;
   bool _closed = false;
   Future<void>? _restoration;
+  bool _retryingRestore = false;
+  IcareRequestFailure? _restoreFailure;
   BillingData? _billing;
 
   BillingData? get billing => _billing;
+  IcareRequestFailure? get restoreFailure => _restoreFailure;
 
   Future<Map<String, dynamic>> get(String path) async {
     final generation = collectionControl?.generation;
@@ -148,7 +153,7 @@ class CommunityConnection extends ChangeNotifier {
     final token = _token;
     final scope = activityScope;
     if (account == null || token == null || scope == null) {
-      throw const _CommunityError('세션이 변경되었어요. 다시 로그인하세요.');
+      throw const IcareRequestFailure('세션이 변경되었어요. 다시 로그인하세요.');
     }
     if (begin && collectionControl != null) {
       return collectionControl!.withdraw(account, scope, token);
@@ -179,7 +184,7 @@ class CommunityConnection extends ChangeNotifier {
   }) {
     final token = _token;
     if (token == null || scope != activityScope) {
-      throw const _CommunityError('세션이 변경되었어요. 다시 로그인하세요.');
+      throw const IcareRequestFailure('세션이 변경되었어요. 다시 로그인하세요.');
     }
     return bridge.uploadActivity(
       scope: scope,
@@ -224,7 +229,17 @@ class CommunityConnection extends ChangeNotifier {
   }
 
   Future<void> restore() => _restoration ??= _restore();
+
+  Future<void> retryRestore() {
+    if (_restoreFailure == null || _retryingRestore) return restore();
+    _retryingRestore = true;
+    return _restoration = _restore().whenComplete(() {
+      _retryingRestore = false;
+    });
+  }
+
   Future<void> _restore() async {
+    IcareRequestFailure? failure;
     try {
       final stored = await sessionStore?.read();
       if (stored == null || _closed) return;
@@ -258,8 +273,15 @@ class CommunityConnection extends ChangeNotifier {
       } catch (_) {
         /* Session remains valid if scheduling fails. */
       }
-    } catch (_) {
+    } catch (error) {
       _token = null;
+      final requestFailure = IcareRequestFailure.from(error);
+      if (requestFailure.statusCode != 401) failure = requestFailure;
+    } finally {
+      if (!_closed && failure != _restoreFailure) {
+        _restoreFailure = failure;
+        notifyListeners();
+      }
     }
   }
 
@@ -295,9 +317,9 @@ class CommunityConnection extends ChangeNotifier {
                   : _client.post(uri, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const _CommunityError('서버 응답이 늦어지고 있어요. 다시 시도해 주세요.');
+      throw IcareRequestFailure.timeout;
     } on http.ClientException {
-      throw const _CommunityError('서버에 연결할 수 없어요. 연결 상태를 확인해 주세요.');
+      throw IcareRequestFailure.connection;
     }
     if (reply.statusCode == 401 && path != 'sessions/demo') {
       if (!_closed && session == _token) {
@@ -311,19 +333,32 @@ class CommunityConnection extends ChangeNotifier {
         }
         notifyListeners();
       }
-      throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.', 401);
+      throw const IcareRequestFailure(
+        '세션이 만료되었어요. 내 정보에서 다시 로그인하세요.',
+        statusCode: 401,
+      );
     }
     if (reply.statusCode != 200) {
       if (reply.statusCode == 403 && _consentRequired(reply)) {
-        throw const _CommunityError('자녀가 사용 기록 공유에 동의해야 볼 수 있어요.');
+        throw const IcareRequestFailure(
+          '자녀가 사용 기록 공유에 동의해야 볼 수 있어요.',
+          statusCode: 403,
+        );
       }
-      throw _CommunityError(switch (reply.statusCode) {
+      final message = switch (reply.statusCode) {
         401 => '테스트 접속 코드를 확인해 주세요.',
         403 => '이 계정으로 현재 이용할 수 없어요.',
         404 => '요청한 내용을 찾을 수 없어요.',
         429 => '잠시 후 다시 시도해 주세요.',
-        _ => '요청을 처리하지 못했어요. 다시 시도해 주세요.',
-      }, reply.statusCode);
+        _ => null,
+      };
+      throw IcareRequestFailure(
+        message ?? IcareRequestFailure.unexpected.message,
+        kind: message == null
+            ? RecoveryKind.unexpected
+            : RecoveryKind.informational,
+        statusCode: reply.statusCode,
+      );
     }
     return jsonDecode(utf8.decode(reply.bodyBytes)) as _Json;
   }
@@ -349,13 +384,13 @@ class CommunityConnection extends ChangeNotifier {
     }
     try {
       return await _request(path, body: body, idempotencyKey: requestKey);
-    } on _CommunityError catch (error) {
+    } on IcareRequestFailure catch (error) {
       final message = switch ((error.statusCode, body != null)) {
         (403, true) => '이 환경에서는 가상 구독을 변경할 수 없어요.',
         (409, true) => '변경 요청이 충돌했어요. 현재 이용권을 다시 조회해 주세요.',
         _ => error.message,
       };
-      throw BillingRequestFailure(message, error.statusCode);
+      throw BillingRequestFailure(message, error.statusCode, kind: error.kind);
     }
   }
 
@@ -414,6 +449,7 @@ class CommunityConnection extends ChangeNotifier {
     if (_closed) return;
     _token = token;
     supportId = id;
+    _restoreFailure = null;
     _billing?.setSession(id, subscription: result['subscription']);
     notifyListeners();
   }
@@ -427,14 +463,6 @@ class CommunityConnection extends ChangeNotifier {
   }
 }
 
-class _CommunityError implements Exception {
-  const _CommunityError(this.message, [this.statusCode]);
-  final String message;
-  final int? statusCode;
-  @override
-  String toString() => message;
-}
-
 class ParentAccount extends StatefulWidget {
   const ParentAccount({super.key, required this.connection, this.openChild});
   final CommunityConnection connection;
@@ -445,7 +473,7 @@ class ParentAccount extends StatefulWidget {
 
 class _ParentAccountState extends State<ParentAccount> {
   final code = TextEditingController();
-  String? error;
+  IcareRequestFailure? error;
   bool busy = false;
   bool get _isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -498,7 +526,7 @@ class _ParentAccountState extends State<ParentAccount> {
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = IcareRequestFailure.from(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -517,7 +545,7 @@ class _ParentAccountState extends State<ParentAccount> {
         code.clear();
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = IcareRequestFailure.from(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -545,10 +573,10 @@ class _ParentAccountState extends State<ParentAccount> {
             onSubmitted: (_) => connect(),
             decoration: const InputDecoration(labelText: '테스트 접속 코드'),
           ),
-          if (error != null)
+          if (error case final failure?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(error!),
+              child: RecoveryNotice.forFailure(failure, title: '로그인하지 못했어요'),
             ),
           const SizedBox(height: 12),
           FilledButton(
@@ -572,7 +600,14 @@ class _ParentAccountState extends State<ParentAccount> {
                 style: lettering(14, color: Palette.muted),
               ),
             ),
-          if (error != null) Text(error!),
+          if (error case final failure?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: RecoveryNotice.forFailure(
+                failure,
+                title: '연결 코드를 발급하지 못했어요',
+              ),
+            ),
           if (widget.connection.billing case final billing?) ...[
             const SizedBox(height: 16),
             BillingAccountCard(
@@ -651,7 +686,7 @@ class _CommunityLoad {
   // Keep data on a transient connection error. New access or visibility
   // errors must take effect immediately, including deleted or hidden posts.
   static bool _recoverable(Object error) =>
-      error is _CommunityError &&
+      error is IcareRequestFailure &&
       (error.statusCode == null ||
           error.statusCode == 429 ||
           error.statusCode! >= 500);
@@ -881,12 +916,11 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                   onPressed: widget.openAccount,
                 )
               else if (result.hasError)
-                _CommunityStatus(
-                  data == null
-                      ? result.error.toString()
-                      : '최신 글을 불러오지 못했어요. 이전 목록을 표시하고 있어요.',
-                  action: '다시 불러오기',
-                  onPressed: _refresh,
+                RecoveryNotice.forFailure(
+                  IcareRequestFailure.from(result.error!),
+                  title: '게시글을 불러오지 못했어요',
+                  previousContent: data == null ? null : '이전 목록을 표시하고 있어요.',
+                  onRetry: _refresh,
                 )
               else if (data == null && _load.loading)
                 const Padding(
@@ -1001,28 +1035,27 @@ class _PostPageState extends State<_PostPage> {
                 : () => report('${widget.path}/reports'),
             content: item == null
                 ? _placeholder(result)
-                : _article(item, refreshFailed: result.hasError),
+                : _article(item, refreshError: result.error),
           );
         },
       );
     },
   );
 
-  Widget _placeholder(AsyncSnapshot<_Json> result) =>
-      result.connectionState == ConnectionState.done && result.hasError
+  Widget _placeholder(AsyncSnapshot<_Json> result) => result.hasError
       ? Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: _CommunityStatus(
-            result.error.toString(),
-            action: '다시 불러오기',
-            onPressed: _refresh,
+          child: RecoveryNotice.forFailure(
+            IcareRequestFailure.from(result.error!),
+            title: '글을 불러오지 못했어요',
+            onRetry: _refresh,
           ),
         )
       : const Center(
           child: CircularProgressIndicator(semanticsLabel: '글 불러오는 중'),
         );
 
-  Widget _article(_Json item, {required bool refreshFailed}) {
+  Widget _article(_Json item, {required Object? refreshError}) {
     final comments = (item['commentItems'] as List? ?? []).cast<_Json>();
     return CommunityPostArticle(
       title: item['title'] as String,
@@ -1030,11 +1063,12 @@ class _PostPageState extends State<_PostPage> {
       authorBadge: BillingPlanId.parsePaidBadge(item['authorBadge']),
       body: item['body'] as String,
       tags: _communityTags(item),
-      notice: refreshFailed
-          ? _CommunityStatus(
-              '글을 새로 불러오지 못했어요. 이전 내용을 표시하고 있어요.',
-              action: '다시 불러오기',
-              onPressed: _refresh,
+      notice: refreshError != null
+          ? RecoveryNotice.forFailure(
+              IcareRequestFailure.from(refreshError),
+              title: '글을 새로 불러오지 못했어요',
+              previousContent: '이전 내용을 표시하고 있어요.',
+              onRetry: _refresh,
             )
           : null,
       comments: [
@@ -1087,7 +1121,7 @@ class _ReportFormState extends State<_ReportForm> {
   final reason = TextEditingController();
   String category = 'other';
   bool busy = false;
-  String? error;
+  IcareRequestFailure? error;
   @override
   void dispose() {
     reason.dispose();
@@ -1097,7 +1131,9 @@ class _ReportFormState extends State<_ReportForm> {
   Future<void> submit() async {
     if (busy || reason.text.trim().isEmpty) return;
     if (widget.connection.supportId != widget.supportId) {
-      setState(() => error = _PostPageState._sessionChanged);
+      setState(
+        () => error = const IcareRequestFailure(_PostPageState._sessionChanged),
+      );
       return;
     }
     setState(() {
@@ -1114,7 +1150,7 @@ class _ReportFormState extends State<_ReportForm> {
       if (mounted) {
         setState(() {
           busy = false;
-          error = e.toString();
+          error = IcareRequestFailure.from(e);
         });
       }
     }
@@ -1150,7 +1186,8 @@ class _ReportFormState extends State<_ReportForm> {
             decoration: const InputDecoration(labelText: '신고 사유'),
             onChanged: (_) => setState(() {}),
           ),
-          if (error != null) Text(error!),
+          if (error case final failure?)
+            RecoveryNotice.forFailure(failure, title: '신고를 접수하지 못했어요'),
         ],
       ),
     ),
