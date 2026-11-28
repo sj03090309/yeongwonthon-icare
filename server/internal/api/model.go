@@ -81,6 +81,17 @@ func publicTopic(row usageRow) (string, string) {
 	if categoryKey == "game" && (row.AppKey == "com.mojang.minecraftpe" || strings.EqualFold(row.AppKey, "Minecraft")) {
 		return minecraftTopic, category
 	}
+	known := map[string]struct{ category, label string }{
+		"roblox":        {"game", "로블록스"},
+		"brawlstars":    {"game", "브롤스타즈"},
+		"youtube_kids":  {"content", "유튜브 키즈"},
+		"naver_webtoon": {"content", "네이버 웹툰"},
+		"duolingo":      {"education", "듀오링고"},
+		"youtube":       {"content", "유튜브"},
+	}
+	if app, ok := known[row.AppKey]; ok && row.Category == app.category {
+		return app.label, category
+	}
 	return category, category
 }
 

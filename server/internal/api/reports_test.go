@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -430,5 +431,127 @@ func TestSameTimeComparisonThroughActivityAPI(t *testing.T) {
 	badNight["nightDurationMs"] = 4000000
 	if w := postJSON(t, s, "/v1/activity/batches", child, batch("invalid-night", day, day.Add(16*time.Hour), []map[string]any{badNight})); w.Code != 422 {
 		t.Fatalf("night usage after cutoff exceeds total usage after cutoff: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPartialSameTimeComparisonIsClearlyQualified(t *testing.T) {
+	end := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	history := []usageRow{}
+	for i := 7; i >= 0; i-- {
+		duration, night := int64(1800000), int64(0)
+		if i == 0 {
+			duration = 5400000
+		}
+		history = append(history, usageRow{ID: fmt.Sprint(i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), DurationMs: &duration, NightDurationMs: &night, TimeBands: map[string]int64{"morning": duration}, Quality: "partial", Comparison: &comparisonUsage{Until: "15:00", DurationMs: &duration, NightDurationMs: &night, TimeBands: map[string]int64{"morning": duration}}, timeZone: "Asia/Seoul"})
+	}
+	result := buildReport(history[1:], history, "live", end)
+	if result.Situation["kind"] != "usage_increase" || result.Situation["observation"] != "partial" || !strings.Contains(result.Situation["message"].(string), "부분") {
+		t.Fatalf("partial comparison not qualified: %+v", result.Situation)
+	}
+	history[1].Comparison.Until = "14:00"
+	if got := buildReport(history[1:], history, "live", end).Situation["kind"]; got != "insufficient_baseline" {
+		t.Fatalf("mismatched cutoff: %v", got)
+	}
+}
+
+func TestCuratedPublicTopics(t *testing.T) {
+	for _, tc := range []struct{ key, category, topic string }{
+		{"roblox", "game", "로블록스"},
+		{"brawlstars", "game", "브롤스타즈"},
+		{"youtube_kids", "content", "유튜브 키즈"},
+		{"naver_webtoon", "content", "네이버 웹툰"}, {"duolingo", "education", "듀오링고"}, {"youtube", "content", "유튜브"},
+	} {
+		topic, _ := publicTopic(usageRow{AppKey: tc.key, Category: tc.category})
+		if topic != tc.topic {
+			t.Errorf("%s: got %s", tc.key, topic)
+		}
+		wrong, category := publicTopic(usageRow{AppKey: tc.key, Category: "other"})
+		if wrong != category {
+			t.Errorf("unmatched category exposed %s", wrong)
+		}
+	}
+}
+
+func TestPartialLiveSnapshotsThroughActivityAPI(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	for i := 7; i >= 0; i-- {
+		date := day.AddDate(0, 0, -i)
+		duration := 1800000
+		if i == 0 {
+			duration = 5400000
+		}
+		row := map[string]any{"id": fmt.Sprintf("row-%d", i), "localDate": date.Format("2006-01-02"), "appKey": "roblox", "category": "game", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}, "quality": "partial", "comparison": map[string]any{"until": "15:00", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}}}
+		end := date.Add(24 * time.Hour)
+		if i == 0 {
+			end = date.Add(15 * time.Hour)
+		}
+		batch := map[string]any{"batchId": fmt.Sprintf("batch-%d", i), "deviceId": "device", "source": "live", "consentVersion": "v1", "period": map[string]string{"from": date.Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{row}}
+		if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+			t.Fatalf("upload %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	w := postJSON(t, s, "/v1/children/"+childID+"/reports", parent, map[string]any{"source": "live", "period": map[string]string{"from": day.AddDate(0, 0, -6).Format("2006-01-02"), "to": day.Format("2006-01-02")}})
+	var result report
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Situation["kind"] != "usage_increase" || result.Situation["observation"] != "partial" || len(result.Interests) != 1 || result.Interests[0].Keyword != "로블록스" {
+		t.Fatalf("partial live report: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+func TestPartialCompletedDaysProvideHistoricalFallback(t *testing.T) {
+	end := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	history := []usageRow{}
+	for i := 8; i >= 1; i-- {
+		duration, night := int64(1800000), int64(0)
+		if i == 1 {
+			duration = 5400000
+		}
+		history = append(history, usageRow{ID: fmt.Sprint(i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), DurationMs: &duration, NightDurationMs: &night, TimeBands: map[string]int64{"morning": duration}, Quality: "partial", fullDay: true, timeZone: "UTC"})
+	}
+	today, night := int64(1000), int64(0)
+	history = append(history, usageRow{ID: "today", LocalDate: end.Format("2006-01-02"), DurationMs: &today, NightDurationMs: &night, TimeBands: map[string]int64{"morning": today}, Quality: "partial", timeZone: "UTC"})
+	result := buildReport(history[2:], history, "live", end)
+	if result.Situation["kind"] != "usage_increase" || result.Situation["observation"] != "partial" || result.Situation["comparisonDate"] != end.AddDate(0, 0, -1).Format("2006-01-02") {
+		t.Fatalf("historical fallback: %+v", result.Situation)
+	}
+	history[0].fullDay = false
+	if got := buildReport(history[2:], history, "live", end).Situation["kind"]; got != "insufficient_baseline" {
+		t.Fatalf("unbounded observation: %v", got)
+	}
+}
+
+func TestHistoricalPartialFallbackThroughActivityAPI(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	parent, childID, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	for i := 8; i >= 0; i-- {
+		date := day.AddDate(0, 0, -i)
+		duration := 1800000
+		if i == 1 {
+			duration = 5400000
+		}
+		end := date.Add(24 * time.Hour)
+		if i == 0 {
+			end = date.Add(15 * time.Hour)
+		}
+		row := map[string]any{"id": fmt.Sprint("history-", i), "localDate": date.Format("2006-01-02"), "category": "game", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}, "quality": "partial"}
+		batch := map[string]any{"batchId": fmt.Sprint("history-batch-", i), "deviceId": "device", "source": "live", "consentVersion": "v1", "period": map[string]string{"from": date.Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{row}}
+		if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+			t.Fatalf("upload %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	w := postJSON(t, s, "/v1/children/"+childID+"/reports", parent, map[string]any{"source": "live", "period": map[string]string{"from": day.AddDate(0, 0, -6).Format("2006-01-02"), "to": day.Format("2006-01-02")}})
+	var result report
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Situation["kind"] != "usage_increase" || result.Situation["comparisonDate"] != day.AddDate(0, 0, -1).Format("2006-01-02") || result.Situation["observation"] != "partial" {
+		t.Fatalf("historical report: %d %s (%v)", w.Code, w.Body, err)
 	}
 }

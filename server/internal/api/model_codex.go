@@ -69,6 +69,9 @@ func (c *CodexAnalyzer) Analyze(ctx context.Context, input ModelInput) (ModelOut
 		}
 		question, ok := questions[input.primaryTopic]
 		if !ok {
+			question, ok = questions[observation.Category]
+		}
+		if !ok {
 			break
 		}
 		return ModelOutput{

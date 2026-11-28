@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../platform/activity_batch.dart';
+import '../../platform/activity_collector.dart';
 import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
 
@@ -25,18 +26,7 @@ class ChildConnectionPage extends StatefulWidget {
 class _ChildConnectionPageState extends State<ChildConnectionPage>
     with WidgetsBindingObserver {
   late final DeviceBridge bridge = widget.deviceBridge ?? DeviceBridge();
-  static final batchBuilder = UsageBatchBuilder(
-    publicApps: const {
-      'com.google.android.youtube': PublicApp('YouTube', 'content'),
-      'com.google.android.apps.youtube.kids': PublicApp(
-        'YouTube Kids',
-        'content',
-      ),
-      'com.mojang.minecraftpe': PublicApp('Minecraft', 'game'),
-      'com.roblox.client': PublicApp('Roblox', 'game'),
-      'com.duolingo': PublicApp('Duolingo', 'education'),
-    },
-  );
+  static final batchBuilder = UsageBatchBuilder(publicApps: const {});
   final accessCode = TextEditingController();
   final inviteCode = TextEditingController();
   final displayName = TextEditingController();
@@ -196,74 +186,40 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         epoch: epoch,
       );
       if (!current()) return;
-      final periodData = await bridge.getCollectionPeriods();
-      if (!current()) return;
-      final periods = periodData['periods'] as List;
-      final zone = periodData['timeZone'];
-      if (periods.isEmpty || zone is! String) {
-        throw const FormatException('Usage period unavailable');
-      }
-      final deviceEndMs = (periods.last as Map)['toUtcMs'] as int;
       final serverTime = me['serverTimeUtcMs'];
-      // Receipt is later than the server timestamp, so monotonic elapsed time
-      // advances the trusted bound conservatively even when the device is fast.
-      final serverBoundMs = serverTime is int
+      final bound = serverTime is int
           ? serverTime + sinceProfile.elapsedMilliseconds
-          : deviceEndMs;
-      final end = DateTime.fromMillisecondsSinceEpoch(
-        serverBoundMs < deviceEndMs ? serverBoundMs : deviceEndMs,
-        isUtc: true,
-      );
-      final midnight = DateTime.fromMillisecondsSinceEpoch(
-        (periods.first as Map)['fromUtcMs'] as int,
-        isUtc: true,
-      );
-      final earliest = end.subtract(const Duration(days: 7));
-      final start = midnight.isBefore(earliest) ? earliest : midnight;
-      if (!start.isBefore(end)) {
-        uploadMessage = '기기 시간과 날짜를 확인한 뒤 다시 시도하세요.';
-        return;
-      }
-      final result = await bridge.queryDailyUsage(
-        fromUtcMs: start.millisecondsSinceEpoch,
-        toUtcMs: end.millisecondsSinceEpoch,
-        timeZone: zone,
-      );
-      if (!current()) return;
-      if (result['status'] != 'ok') {
-        throw const FormatException('Usage unavailable');
-      }
-      final rows = (result['rows'] as List)
-          .map((row) => Map<String, dynamic>.from(row as Map))
-          .toList();
-      if (rows.isEmpty) {
-        uploadMessage = retried == 0
-            ? '보낼 수 있는 이용 기록이 아직 없어요.'
-            : '전송을 기다리던 이용 기록을 보냈어요.';
-        return;
-      }
-      final batch = batchBuilder.build(
+          : null;
+      final sent = await ActivityCollector(bridge, batchBuilder).collect(
+        latestUtcMs: bound,
         deviceId: account,
         consentVersion: 'v1',
-        source: 'live',
-        fromUtc: start,
-        toUtc: end,
-        timeZone: zone,
-        quality: result['quality'] as String,
-        rows: rows,
-      );
-      final sent = await widget.connection.sendActivity(
-        bridge,
-        scope: account,
         epoch: epoch,
-        batch: batch,
+        enqueue: (batchEpoch, batch) async {
+          if (!current() || account != widget.connection.activityScope) {
+            return EnqueueResult.disabled;
+          }
+          final uploaded = await widget.connection.sendActivity(
+            bridge,
+            scope: account,
+            epoch: batchEpoch,
+            batch: batch,
+          );
+          if (!current()) return EnqueueResult.disabled;
+          return uploaded > 0 ? EnqueueResult.queued : EnqueueResult.duplicate;
+        },
       );
       if (current()) {
-        uploadMessage = sent == 0 ? '전송이 중단되었어요.' : '이용 기록을 보냈어요.';
+        uploadMessage = sent > 0
+            ? '이용 기록을 보냈어요.'
+            : retried > 0
+            ? '전송을 기다리던 이용 기록을 보냈어요.'
+            : '보낼 수 있는 이용 기록이 아직 없어요.';
       }
     } on PlatformException catch (e) {
       if (current()) {
         uploadMessage = switch (e.code) {
+          'CLOCK_MISMATCH' => '\uAE30\uAE30 \uC2DC\uAC04\uACFC \uB0A0\uC9DC\uB97C \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.',
           'PERMISSION_REQUIRED' ||
           'PERMISSION_REVOKED' => '사용정보 접근을 허용한 뒤 다시 시도하세요.',
           'OS_DATA_UNAVAILABLE' => '기기에서 이용 기록을 읽을 수 없어요.',

@@ -19,9 +19,10 @@ class ActivityCollector {
     required String consentVersion,
     required String epoch,
     required EnqueueBatch enqueue,
+    int? latestUtcMs,
   }) async {
     if (epoch.isEmpty) throw ArgumentError('missing consent epoch');
-    final window = await _bridge.getCollectionPeriods();
+    final window = await _bridge.getCollectionPeriods(maxUtcMs: latestUtcMs);
     if (window['status'] != 'ok' ||
         window['timeZone'] is! String ||
         window['periods'] is! List) {
@@ -29,7 +30,7 @@ class ActivityCollector {
     }
     final zone = window['timeZone'] as String;
     final periods = window['periods'] as List;
-    if (zone.isEmpty || periods.length > 7) {
+    if (zone.isEmpty || periods.length > 8) {
       throw const FormatException('invalid collection periods');
     }
     int? previousEnd;
@@ -65,6 +66,34 @@ class ActivityCollector {
         throw const FormatException('invalid usage snapshot');
       }
       if (rows.isEmpty) continue;
+      List<Map<String, dynamic>>? comparisonRows;
+      final comparisonTo = item['comparisonToUtcMs'];
+      final comparisonUntil = item['comparisonUntil'];
+      if (comparisonTo is int &&
+          comparisonUntil is String &&
+          comparisonTo > from &&
+          comparisonTo <= to) {
+        final snapshot = comparisonTo == to
+            ? result
+            : await _bridge.queryDailyUsage(
+                fromUtcMs: from,
+                toUtcMs: comparisonTo,
+                timeZone: zone,
+              );
+        final observedPeriod = snapshot['period'];
+        if (snapshot['status'] != 'ok' ||
+            observedPeriod is! Map ||
+            observedPeriod['fromUtcMs'] != from ||
+            observedPeriod['toUtcMs'] != comparisonTo ||
+            observedPeriod['timeZone'] != zone ||
+            snapshot['rows'] is! List ||
+            !const {'partial', 'estimated'}.contains(snapshot['quality'])) {
+          throw const FormatException('invalid comparison snapshot');
+        }
+        comparisonRows = (snapshot['rows'] as List)
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
+      }
       final batch = _builder.build(
         deviceId: deviceId,
         consentVersion: consentVersion,
@@ -73,6 +102,11 @@ class ActivityCollector {
         toUtc: DateTime.fromMillisecondsSinceEpoch(to, isUtc: true),
         timeZone: zone,
         quality: quality as String,
+        comparisonRows: comparisonRows,
+        comparisonUntil: comparisonUntil is String ? comparisonUntil : null,
+        comparisonToUtc: comparisonTo is int
+            ? DateTime.fromMillisecondsSinceEpoch(comparisonTo, isUtc: true)
+            : null,
         rows: rows.map((row) => Map<String, dynamic>.from(row as Map)).toList(),
       );
       final disposition = await enqueue(epoch, batch);

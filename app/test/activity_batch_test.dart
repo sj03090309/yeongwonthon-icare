@@ -4,6 +4,52 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icare_home/platform/activity_batch.dart';
 
 void main() {
+  test(
+    'matches partial snapshots to the same cutoff and classifies public apps',
+    () {
+      final batch =
+          UsageBatchBuilder(
+            publicApps: {
+              'com.roblox.client': const PublicApp('Roblox', 'game'),
+            },
+          ).build(
+            deviceId: 'device',
+            consentVersion: 'v1',
+            source: 'live',
+            fromUtc: DateTime.utc(2026, 1, 1),
+            toUtc: DateTime.utc(2026, 1, 2),
+            timeZone: 'UTC',
+            quality: 'partial',
+            comparisonUntil: '12:00',
+            comparisonToUtc: DateTime.utc(2026, 1, 1, 12),
+            rows: [
+              {
+                'localDate': '2026-01-01',
+                'appId': 'com.roblox.client',
+                'durationMs': 3600000,
+                'nightDurationMs': 0,
+                'timeBands': {'morning': 3600000},
+              },
+            ],
+            comparisonRows: [
+              {
+                'localDate': '2026-01-01',
+                'appId': 'com.roblox.client',
+                'durationMs': 1800000,
+                'nightDurationMs': 0,
+                'timeBands': {'morning': 1800000},
+              },
+            ],
+          );
+      final row = (batch['usage'] as List).single;
+      expect(row['appKey'], 'roblox');
+      expect(row['category'], 'game');
+      expect(row['quality'], 'partial');
+      expect(row['comparison']['until'], '12:00');
+      expect(row['comparison']['durationMs'], 1800000);
+    },
+  );
+
   test('preserves partial observation quality in every aggregated row', () {
     final batch = UsageBatchBuilder(publicApps: {}).build(
       deviceId: 'device',

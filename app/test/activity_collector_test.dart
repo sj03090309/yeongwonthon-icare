@@ -8,6 +8,75 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('test/collector');
 
+  test('queries the same cutoff and includes comparison data', () async {
+    final queued = <Map<String, dynamic>>[];
+    final queries = <int>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getCollectionPeriods') {
+            return {
+              'status': 'ok',
+              'timeZone': 'UTC',
+              'periods': [
+                {
+                  'fromUtcMs': 1767225600000,
+                  'toUtcMs': 1767312000000,
+                  'comparisonToUtcMs': 1767268800000,
+                  'comparisonUntil': '12:00',
+                },
+              ],
+            };
+          }
+          final args = call.arguments as Map;
+          queries.add(args['toUtcMs'] as int);
+          return {
+            'status': 'ok',
+            'quality': 'partial',
+            'period': {
+              'fromUtcMs': args['fromUtcMs'],
+              'toUtcMs': args['toUtcMs'],
+              'timeZone': 'UTC',
+            },
+            'rows': [
+              {
+                'localDate': '2026-01-01',
+                'appId': 'com.roblox.client',
+                'durationMs': args['toUtcMs'] == 1767268800000
+                    ? 1800000
+                    : 3600000,
+                'nightDurationMs': 0,
+                'timeBands': {
+                  'morning': args['toUtcMs'] == 1767268800000
+                      ? 1800000
+                      : 3600000,
+                },
+              },
+            ],
+          };
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await ActivityCollector(
+      DeviceBridge(android: true, channel: channel),
+      UsageBatchBuilder(publicApps: {}),
+    ).collect(
+      deviceId: 'device',
+      consentVersion: 'v1',
+      epoch: 'epoch',
+      enqueue: (_, batch) async {
+        queued.add(batch);
+        return EnqueueResult.queued;
+      },
+    );
+    expect(queries, [1767312000000, 1767268800000]);
+    expect(
+      (queued.single['usage'] as List).single['comparison']['durationMs'],
+      1800000,
+    );
+  });
+
   test(
     'queues dated snapshots with partial quality and original consent epoch',
     () async {

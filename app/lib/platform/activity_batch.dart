@@ -10,7 +10,19 @@ class PublicApp {
 
 class UsageBatchBuilder {
   UsageBatchBuilder({required Map<String, PublicApp> publicApps})
-    : _publicApps = Map.unmodifiable(publicApps) {
+    : _publicApps = Map.unmodifiable({
+        ...publicApps,
+        'com.mojang.minecraftpe': const PublicApp('minecraft', 'game'),
+        'com.roblox.client': const PublicApp('roblox', 'game'),
+        'com.supercell.brawlstars': const PublicApp('brawlstars', 'game'),
+        'com.google.android.apps.youtube.kids': const PublicApp(
+          'youtube_kids',
+          'content',
+        ),
+        'com.nhn.android.webtoon': const PublicApp('naver_webtoon', 'content'),
+        'com.duolingo': const PublicApp('duolingo', 'education'),
+        'com.google.android.youtube': const PublicApp('youtube', 'content'),
+      }) {
     final labels = <String>{};
     for (final app in _publicApps.values) {
       if (app.label.isEmpty ||
@@ -33,6 +45,9 @@ class UsageBatchBuilder {
     required String timeZone,
     required String quality,
     required List<Map<String, dynamic>> rows,
+    List<Map<String, dynamic>>? comparisonRows,
+    String? comparisonUntil,
+    DateTime? comparisonToUtc,
   }) {
     final from = fromUtc.toUtc();
     final to = toUtc.toUtc();
@@ -94,6 +109,68 @@ class UsageBatchBuilder {
           .convert(utf8.encode(jsonEncode([deviceId, source, key])))
           .toString();
       usage.add(group.toJson(id, quality));
+    }
+    if (comparisonRows != null &&
+        comparisonUntil != null &&
+        comparisonToUtc != null) {
+      final cutoff = comparisonToUtc.toUtc();
+      if (from.isBefore(cutoff) &&
+          !cutoff.isAfter(to) &&
+          RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(comparisonUntil)) {
+        final comparisonBatch = build(
+          deviceId: deviceId,
+          consentVersion: consentVersion,
+          source: source,
+          fromUtc: from,
+          toUtc: cutoff,
+          timeZone: timeZone,
+          quality: quality,
+          rows: comparisonRows,
+        );
+        final earlier = <String, Map<String, dynamic>>{};
+        for (final item in comparisonBatch['usage'] as List) {
+          final row = item as Map<String, dynamic>;
+          earlier[row['id'] as String] = row;
+        }
+        final currentIds = usage.map((row) => row['id']).toSet();
+        var valid = earlier.keys.every(currentIds.contains);
+        final comparisons = <Map<String, dynamic>>[];
+        for (final row in usage) {
+          final prior = earlier[row['id']];
+          final duration = prior?['durationMs'] as int? ?? 0;
+          final night = prior == null ? 0 : prior['nightDurationMs'] as int?;
+          final bands = prior == null
+              ? <String, int>{}
+              : prior['timeBands'] as Map?;
+          final fullBands = row['timeBands'] as Map?;
+          final fullNight = row['nightDurationMs'] as int?;
+          if (night == null ||
+              bands == null ||
+              fullBands == null ||
+              fullNight == null ||
+              duration > (row['durationMs'] as int) ||
+              night > fullNight ||
+              (row['durationMs'] as int) - duration >
+                  to.difference(cutoff).inMilliseconds ||
+              fullNight - night > (row['durationMs'] as int) - duration ||
+              bands.entries.any(
+                (e) => (e.value as int) > (fullBands[e.key] as int? ?? 0),
+              )) {
+            valid = false;
+          }
+          comparisons.add({
+            'until': comparisonUntil,
+            'durationMs': duration,
+            'nightDurationMs': night,
+            'timeBands': bands,
+          });
+        }
+        if (valid) {
+          for (var i = 0; i < usage.length; i++) {
+            usage[i]['comparison'] = comparisons[i];
+          }
+        }
+      }
     }
     final payload = <String, dynamic>{
       'deviceId': deviceId,
