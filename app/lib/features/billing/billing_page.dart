@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../parent_home/design.dart';
 import 'billing_data.dart';
+import 'plan_switch.dart';
 
 class BillingAccountCard extends StatefulWidget {
   const BillingAccountCard({super.key, required this.data});
@@ -52,6 +53,7 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                 child: Row(
                   children: [
                     Expanded(
+                      flex: 3,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -89,9 +91,20 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        '플랜 비교',
+                        textAlign: TextAlign.end,
+                        style: lettering(
+                          13,
+                          color: Palette.forest,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                     const Icon(
                       Icons.chevron_right_rounded,
-                      color: Palette.muted,
+                      color: Palette.forest,
                     ),
                   ],
                 ),
@@ -122,7 +135,7 @@ class BillingPage extends StatefulWidget {
 class _BillingPageState extends State<BillingPage> {
   BillingData get data => widget.data;
   late final int _version;
-  BillingPlanId? _selected;
+  BillingPlanId? _selected, _changedTo;
 
   bool get _sameSession => data.connected && data.sessionVersion == _version;
 
@@ -139,28 +152,93 @@ class _BillingPageState extends State<BillingPage> {
       id == BillingPlanId.basic ? 'BASIC으로 변경' : '${id.label} PASS 체험하기';
 
   Future<void> _confirm(BillingPlan plan) async {
-    final confirmed = await showDialog<bool>(
+    final from = data.subscription?.id;
+    if (from == null || !_sameSession || !data.canChange(plan.id)) return;
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(_changeLabel(plan.id)),
-        content: Text(
-          '${plan.displayName} · ${_price(plan.monthlyPriceKrw)}\n'
-          '가상 구독 변경이며 실제 결제가 발생하지 않아요.',
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Palette.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 280),
+              reverseDuration: Duration(milliseconds: 210),
+            ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: ListenableBuilder(
+            listenable: data,
+            builder: (context, _) {
+              final canConfirm =
+                  _sameSession &&
+                  data.subscription?.id == from &&
+                  data.canChange(plan.id);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '이용권 변경 확인',
+                    style: lettering(23, weight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 16),
+                  _CheckoutRow(label: '현재 이용권', value: from.label),
+                  _CheckoutRow(label: '변경할 이용권', value: plan.displayName),
+                  _CheckoutRow(
+                    label: '플랜 표시 가격',
+                    value: _price(plan.monthlyPriceKrw),
+                  ),
+                  const Divider(height: 24, color: Palette.line),
+                  const _CheckoutRow(
+                    label: '실제 청구 금액',
+                    value: '0원',
+                    emphasized: true,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    canConfirm
+                        ? '가상 구독으로 실제 결제가 발생하지 않아요.'
+                        : '이용권 상태가 바뀌었어요. 플랜을 다시 확인해 주세요.',
+                    style: lettering(14, color: Palette.muted),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: canConfirm
+                        ? () => Navigator.of(sheetContext).pop(true)
+                        : null,
+                    child: const Text('변경 확인'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('취소'),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('변경 확인'),
-          ),
-        ],
       ),
     );
-    if (confirmed == true && mounted && _sameSession) {
-      await data.change(plan.id);
+    if (confirmed != true ||
+        !mounted ||
+        !_sameSession ||
+        data.subscription?.id != from ||
+        !data.canChange(plan.id)) {
+      return;
+    }
+    await data.change(plan.id);
+    if (mounted &&
+        _sameSession &&
+        data.subscription?.id == plan.id &&
+        data.changeError == null) {
+      setState(() => _changedTo = plan.id);
     }
   }
 
@@ -177,10 +255,9 @@ class _BillingPageState extends State<BillingPage> {
       final catalog = data.catalog;
       final subscription = data.subscription;
       final active = subscription?.id;
-      final selected = _selected ?? data.pendingTarget ?? active;
-      final plan = catalog?.plans
-          .where((plan) => plan.id == selected)
-          .firstOrNull;
+      final selected =
+          _selected ?? data.pendingTarget ?? active ?? BillingPlanId.basic;
+      final plan = catalog?.plans.firstWhere((plan) => plan.id == selected);
       final error = data.subscriptionError ?? data.catalogError;
       final loading = data.loadingCatalog || data.loadingSubscription;
       final pending = data.pendingTarget;
@@ -238,35 +315,23 @@ class _BillingPageState extends State<BillingPage> {
                 const SizedBox(height: 30),
                 const Center(child: CircularProgressIndicator()),
               ],
-              if (catalog != null) ...[
+              if (catalog != null && plan != null) ...[
                 const SizedBox(height: 15),
-                for (final item in catalog.plans) ...[
-                  _PlanCard(
-                    plan: item,
-                    current: active == item.id,
-                    selected: selected == item.id,
-                    availableBenefits: catalog.availableBenefits,
-                    onSelect: data.changing
-                        ? null
-                        : () => setState(() => _selected = item.id),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                const SizedBox(height: 8),
-                Text(
-                  '모든 이용권에 포함',
-                  style: lettering(15, weight: FontWeight.w700),
+                BillingPlanSwitch(
+                  plans: catalog.plans,
+                  selected: selected,
+                  onSelected: data.changing
+                      ? null
+                      : (id) => setState(() {
+                          _selected = id;
+                          _changedTo = null;
+                        }),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '사용 기록 조회와 목표 설정, 기본 관심사 TOP 5, '
-                  '기본 대화·활동 추천, 학부모 커뮤니티',
-                  style: lettering(14, color: Palette.muted),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '구독 배지는 이용권 등급을 표시해요.',
-                  style: lettering(13, color: Palette.muted),
+                const SizedBox(height: 12),
+                _PlanDetails(
+                  plan: plan,
+                  current: active == plan.id,
+                  availableBenefits: catalog.availableBenefits,
                 ),
               ],
             ],
@@ -276,19 +341,17 @@ class _BillingPageState extends State<BillingPage> {
             ? null
             : SafeArea(
                 minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: FilledButton(
+                child: BillingPlanAction(
+                  busy: data.changing,
+                  complete: _changedTo == active && _changedTo == plan?.id,
+                  label: plan == null
+                      ? '이용권 변경'
+                      : active == plan.id
+                      ? '현재 이용 중'
+                      : _changeLabel(plan.id),
                   onPressed: plan == null || !data.canChange(plan.id)
                       ? null
                       : () => _confirm(plan),
-                  child: Text(
-                    data.changing
-                        ? '이용권 변경 중…'
-                        : plan == null
-                        ? '이용권 변경'
-                        : active == plan.id
-                        ? '현재 이용 중'
-                        : _changeLabel(plan.id),
-                  ),
                 ),
               ),
       );
@@ -296,97 +359,146 @@ class _BillingPageState extends State<BillingPage> {
   );
 }
 
-class _PlanCard extends StatelessWidget {
-  const _PlanCard({
+class _PlanDetails extends StatelessWidget {
+  const _PlanDetails({
     required this.plan,
     required this.current,
-    required this.selected,
     required this.availableBenefits,
-    required this.onSelect,
   });
 
   final BillingPlan plan;
-  final bool current, selected;
+  final bool current;
   final Set<BillingBenefit> availableBenefits;
-  final VoidCallback? onSelect;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    child: Material(
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
       color: Palette.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: selected ? Palette.forest : Palette.line,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: Palette.line),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(17),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (plan.badge case final badge?)
-                          BillingPlanBadge(badge, label: plan.displayName)
-                        else
-                          Text(
-                            plan.displayName,
-                            style: lettering(19, weight: FontWeight.w800),
-                          ),
-                        if (current)
-                          Text(
-                            '이용 중',
-                            style: lettering(
-                              13,
-                              color: Palette.forest,
-                              weight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    selected
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    color: selected ? Palette.forest : Palette.muted,
-                    size: 20,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
               Text(
-                _price(plan.monthlyPriceKrw),
-                style: lettering(17, weight: FontWeight.w700),
+                plan.displayName,
+                style: lettering(19, weight: FontWeight.w800),
               ),
-              if (plan.benefits.isNotEmpty) const SizedBox(height: 6),
-              for (final item in plan.benefits)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    availableBenefits.contains(item)
-                        ? item.label
-                        : '${item.label} · 제공 예정',
-                    style: lettering(14, color: Palette.muted),
+              if (current)
+                Text(
+                  '이용 중',
+                  style: lettering(
+                    13,
+                    color: Palette.forest,
+                    weight: FontWeight.w700,
                   ),
                 ),
             ],
           ),
-        ),
+          const SizedBox(height: 6),
+          BillingRollingPrice(
+            won: plan.monthlyPriceKrw,
+            spokenPrice: _price(plan.monthlyPriceKrw),
+          ),
+          BillingRollingLine(
+            label: plan.monthlyPriceKrw == 0 ? '무료 이용권' : '월 표시 가격 · 실제 청구 0원',
+          ),
+          const Divider(height: 28, color: Palette.line),
+          Text('모든 플랜에 포함', style: lettering(15, weight: FontWeight.w700)),
+          const SizedBox(height: 3),
+          Text(
+            '사용 기록 조회와 목표 설정, 기본 관심사 TOP 5, '
+            '기본 대화·활동 추천, 학부모 커뮤니티',
+            style: lettering(14, color: Palette.muted),
+          ),
+          if (plan.benefits.isNotEmpty) ...[
+            const Divider(height: 28, color: Palette.line),
+            Text(
+              '이 플랜에서 추가되는 혜택',
+              style: lettering(15, weight: FontWeight.w700),
+            ),
+          ],
+          for (final item in plan.benefits)
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      availableBenefits.contains(item)
+                          ? Icons.check_rounded
+                          : Icons.schedule_rounded,
+                      color: availableBenefits.contains(item)
+                          ? Palette.forest
+                          : Palette.muted,
+                      size: 17,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      availableBenefits.contains(item)
+                          ? item.label
+                          : '${item.label} · 제공 예정',
+                      style: lettering(14, color: Palette.muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
+    ),
+  );
+}
+
+class _CheckoutRow extends StatelessWidget {
+  const _CheckoutRow({
+    required this.label,
+    required this.value,
+    this.emphasized = false,
+  });
+
+  final String label, value;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: lettering(
+              14,
+              color: emphasized ? Palette.ink : Palette.muted,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: lettering(
+              emphasized ? 18 : 14,
+              color: emphasized ? Palette.forest : Palette.ink,
+              weight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

@@ -608,34 +608,134 @@ class ConnectedCommunity extends StatefulWidget {
   State<ConnectedCommunity> createState() => _ConnectedCommunityState();
 }
 
+class _CommunityLoad {
+  Future<_Json>? future;
+  Future<_Json>? _pending;
+  _Json? lastData;
+
+  bool get loading => _pending != null;
+
+  Future<void> refresh(Future<_Json> Function() read) async {
+    final request = _pending ?? read();
+    future = _pending = request;
+    try {
+      final data = await request;
+      if (identical(_pending, request)) lastData = data;
+    } catch (error) {
+      if (identical(_pending, request) && !_recoverable(error)) {
+        lastData = null;
+      }
+    } finally {
+      if (identical(_pending, request)) _pending = null;
+    }
+  }
+
+  void reset() {
+    future = _pending = null;
+    lastData = null;
+  }
+
+  // Keep data on a transient connection error. New access or visibility
+  // errors must take effect immediately, including deleted or hidden posts.
+  static bool _recoverable(Object error) =>
+      error is _CommunityError &&
+      (error.statusCode == null ||
+          error.statusCode == 429 ||
+          error.statusCode! >= 500);
+}
+
+List<String> _communityTags(_Json post) {
+  final value = post['tags'];
+  if (value is! List) return const [];
+  return value
+      .whereType<String>()
+      .map((tag) => tag.trim())
+      .where((tag) => tag.isNotEmpty)
+      .toSet()
+      .toList();
+}
+
+class _CommunityStatus extends StatelessWidget {
+  const _CommunityStatus(this.message, {this.action, this.onPressed});
+
+  final String message;
+  final String? action;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message, style: lettering(15, color: Palette.muted)),
+          if (action case final label?)
+            TextButton(onPressed: onPressed, child: Text(label)),
+        ],
+      ),
+    ),
+  );
+}
+
 class _ConnectedCommunityState extends State<ConnectedCommunity> {
-  Future<_Json>? posts;
+  final _load = _CommunityLoad();
+  final _search = TextEditingController();
+  bool _showSearch = false;
+
+  bool get _activeAccount =>
+      widget.supportId != null &&
+      widget.supportId == widget.connection.supportId;
+
   @override
   void initState() {
     super.initState();
-    reload();
+    unawaited(_reload());
   }
 
   @override
   void didUpdateWidget(ConnectedCommunity old) {
     super.didUpdateWidget(old);
     if (old.connection != widget.connection ||
-        old.supportId != widget.supportId ||
-        (!old.visible && widget.visible)) {
-      reload();
+        old.supportId != widget.supportId) {
+      _load.reset();
+      _search.clear();
+      _showSearch = false;
+      unawaited(_reload());
+    } else if (!old.visible && widget.visible) {
+      unawaited(_reload());
     }
   }
 
-  void reload() {
-    posts = widget.supportId != null && widget.visible
-        ? widget.connection._request('posts', query: const {'source': 'live'})
-        : null;
+  @override
+  void dispose() {
+    _load.reset();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() => _activeAccount && widget.visible
+      ? _load.refresh(
+          () => widget.connection._request(
+            'posts',
+            query: const {'source': 'live'},
+          ),
+        )
+      : Future.value();
+
+  Future<void> _refresh() {
+    if (!_activeAccount || !widget.visible) return Future.value();
+    final request = _reload();
+    setState(() {});
+    return request;
   }
 
   Future<void> open(_Json post) async {
     final connection = widget.connection;
     final account = widget.supportId;
     if (account == null || connection.supportId != account) return;
+    FocusScope.of(context).unfocus();
     final id = Uri.encodeComponent(post['id'] as String);
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -650,71 +750,160 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
         widget.connection == connection &&
         widget.supportId == account &&
         connection.supportId == account) {
-      setState(reload);
+      await _refresh();
     }
   }
 
-  @override
-  Widget build(BuildContext context) => ListView(
-    primary: false,
-    padding: const EdgeInsets.fromLTRB(20, 4, 20, 95),
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text('커뮤니티', style: lettering(28, weight: FontWeight.w800)),
-          ),
-          if (widget.supportId != null)
-            IconButton(
-              tooltip: '새로고침',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => setState(reload),
-            ),
-        ],
+  void _toggleSearch() => setState(() {
+    _showSearch = !_showSearch;
+    if (!_showSearch) _search.clear();
+  });
+
+  bool _matches(_Json post, List<String> words) {
+    final text = [
+      post['title'] as String,
+      post['authorAlias'] as String,
+      ..._communityTags(post),
+    ].join(' ').toLowerCase();
+    return words.every(text.contains);
+  }
+
+  Widget _searchField() => Padding(
+    padding: const EdgeInsets.only(top: 10, bottom: 8),
+    child: TextField(
+      controller: _search,
+      autofocus: true,
+      textInputAction: TextInputAction.search,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: '제목, 작성자, 주제 검색',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _search.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: '검색어 지우기',
+                onPressed: () => setState(_search.clear),
+                icon: const Icon(Icons.cancel_outlined),
+              ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      const SizedBox(height: 12),
-      if (widget.supportId == null)
-        OutlinedButton(
-          onPressed: widget.openAccount,
-          child: const Text('내 정보에서 로그인'),
-        )
-      else
-        FutureBuilder<_Json>(
-          key: ValueKey((widget.connection, widget.supportId)),
-          future: posts,
-          builder: (context, result) {
-            // During refresh, FutureBuilder keeps the previous data for this
-            // account. Keep the same rows visible so returning preserves scroll.
-            final data = result.data;
-            if (data == null) {
-              if (result.connectionState == ConnectionState.done &&
-                  result.hasError) {
-                return Text(result.error.toString());
-              }
-              if (posts == null) return const SizedBox.shrink();
-              return const Center(child: CircularProgressIndicator());
-            }
-            final list = (data['posts'] as List).cast<_Json>();
-            if (list.isEmpty) return const Text('표시할 게시글이 없어요.');
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_Json>(
+    key: ValueKey((widget.connection, widget.supportId)),
+    future: _load.future,
+    builder: (context, result) {
+      final active = _activeAccount;
+      final data = active ? result.data ?? _load.lastData : null;
+      final all = (data?['posts'] as List?)?.cast<_Json>() ?? const [];
+      final words = _search.text.trim().toLowerCase().split(RegExp(r'\s+'));
+      final searching = _showSearch && _search.text.trim().isNotEmpty;
+      final shown = searching
+          ? all.where((post) => _matches(post, words)).toList()
+          : all;
+
+      final list = ListView.builder(
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 95),
+        itemCount: shown.length + 1,
+        itemBuilder: (context, index) {
+          if (index > 0) {
+            final post = shown[index - 1];
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var index = 0; index < list.length; index++) ...[
-                  if (index > 0) const Divider(height: 1, color: Palette.line),
-                  CommunityListRow(
-                    title: list[index]['title'] as String,
-                    byline: list[index]['authorAlias'] as String,
-                    authorBadge: BillingPlanId.parsePaidBadge(
-                      list[index]['authorBadge'],
-                    ),
-                    onTap: () => open(list[index]),
+                if (index > 1) const Divider(height: 1, color: Palette.line),
+                CommunityListRow(
+                  title: post['title'] as String,
+                  byline: post['authorAlias'] as String,
+                  tags: _communityTags(post),
+                  authorBadge: BillingPlanId.parsePaidBadge(
+                    post['authorBadge'],
                   ),
-                ],
+                  onTap: () => open(post),
+                ),
               ],
             );
-          },
-        ),
-    ],
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '커뮤니티',
+                        style: lettering(28, weight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  if (active && (_showSearch || all.length > 1))
+                    IconButton(
+                      tooltip: _showSearch ? '검색 닫기' : '글 검색',
+                      icon: Icon(
+                        _showSearch ? Icons.close : Icons.search_rounded,
+                      ),
+                      onPressed: _toggleSearch,
+                    ),
+                  if (active)
+                    IconButton(
+                      tooltip: _load.loading ? '새로고치는 중' : '새로고침',
+                      icon: const Icon(Icons.refresh),
+                      onPressed: _load.loading ? null : _refresh,
+                    ),
+                ],
+              ),
+              if (active && _showSearch) _searchField(),
+              const SizedBox(height: 8),
+              if (!active)
+                _CommunityStatus(
+                  '보호자 계정으로 로그인하면 커뮤니티 글을 읽을 수 있어요.',
+                  action: '내 정보에서 로그인',
+                  onPressed: widget.openAccount,
+                )
+              else if (result.hasError)
+                _CommunityStatus(
+                  data == null
+                      ? result.error.toString()
+                      : '최신 글을 불러오지 못했어요. 이전 목록을 표시하고 있어요.',
+                  action: '다시 불러오기',
+                  onPressed: _refresh,
+                )
+              else if (data == null && _load.loading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 28),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: '게시글 불러오는 중',
+                    ),
+                  ),
+                )
+              else if (data != null && all.isEmpty)
+                const _CommunityStatus('아직 게시글이 없어요.'),
+              if (searching && all.isNotEmpty && shown.isEmpty)
+                _CommunityStatus(
+                  '검색 결과가 없어요.',
+                  action: '전체 글 보기',
+                  onPressed: () => setState(_search.clear),
+                ),
+            ],
+          );
+        },
+      );
+      return active
+          ? RefreshIndicator(
+              onRefresh: _refresh,
+              semanticsLabel: '커뮤니티 글 새로고침',
+              child: list,
+            )
+          : list;
+    },
   );
 }
 
@@ -732,12 +921,35 @@ class _PostPage extends StatefulWidget {
 
 class _PostPageState extends State<_PostPage> {
   static const _sessionChanged = '세션이 변경되었어요. 다시 로그인하세요.';
-  late Future<_Json> post = read();
+  final _load = _CommunityLoad();
 
   bool get _activeAccount => widget.connection.supportId == widget.supportId;
 
-  Future<_Json> read() =>
-      widget.connection._request(widget.path, query: const {'source': 'live'});
+  @override
+  void initState() {
+    super.initState();
+    if (_activeAccount) unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _load.reset();
+    super.dispose();
+  }
+
+  Future<void> _reload() => _load.refresh(
+    () => widget.connection._request(
+      widget.path,
+      query: const {'source': 'live'},
+    ),
+  );
+
+  Future<void> _refresh() {
+    if (!_activeAccount) return Future.value();
+    final request = _reload();
+    setState(() {});
+    return request;
+  }
 
   Future<void> report(String path) async {
     if (!_activeAccount) return;
@@ -765,20 +977,18 @@ class _PostPageState extends State<_PostPage> {
         );
       }
       return FutureBuilder<_Json>(
-        future: post,
+        future: _load.future,
         builder: (context, result) {
-          final item = result.data;
+          final item = result.data ?? _load.lastData;
           return CommunityPostPage(
-            onRefresh: () {
-              final next = read();
-              setState(() {
-                post = next;
-              });
-            },
+            onRefresh: _refresh,
+            refreshing: _load.loading,
             onReport: item == null
                 ? null
                 : () => report('${widget.path}/reports'),
-            content: item == null ? _placeholder(result) : _article(item),
+            content: item == null
+                ? _placeholder(result)
+                : _article(item, refreshFailed: result.hasError),
           );
         },
       );
@@ -787,60 +997,61 @@ class _PostPageState extends State<_PostPage> {
 
   Widget _placeholder(AsyncSnapshot<_Json> result) =>
       result.connectionState == ConnectionState.done && result.hasError
-      ? Center(child: Text(result.error.toString()))
-      : const Center(child: CircularProgressIndicator());
+      ? Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _CommunityStatus(
+            result.error.toString(),
+            action: '다시 불러오기',
+            onPressed: _refresh,
+          ),
+        )
+      : const Center(
+          child: CircularProgressIndicator(semanticsLabel: '글 불러오는 중'),
+        );
 
-  Widget _article(_Json item) {
+  Widget _article(_Json item, {required bool refreshFailed}) {
     final comments = (item['commentItems'] as List? ?? []).cast<_Json>();
     return CommunityPostArticle(
       title: item['title'] as String,
       byline: item['authorAlias'] as String,
       authorBadge: BillingPlanId.parsePaidBadge(item['authorBadge']),
       body: item['body'] as String,
-      footer: [
-        if (comments.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Divider(height: 1, color: Palette.line),
-          const SizedBox(height: 14),
-          Semantics(
-            header: true,
-            child: Text('댓글', style: lettering(17, weight: FontWeight.w700)),
-          ),
-        ],
-        for (final comment in comments)
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    child: KoreanText(
-                      comment['body'] as String,
-                      style: lettering(
-                        16,
-                        weight: FontWeight.w400,
-                        height: 1.62,
-                      ),
-                    ),
+      tags: _communityTags(item),
+      notice: refreshFailed
+          ? _CommunityStatus(
+              '글을 새로 불러오지 못했어요. 이전 내용을 표시하고 있어요.',
+              action: '다시 불러오기',
+              onPressed: _refresh,
+            )
+          : null,
+      comments: [
+        for (final (index, comment) in comments.indexed)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  child: KoreanText(
+                    comment['body'] as String,
+                    style: lettering(16, weight: FontWeight.w400, height: 1.62),
                   ),
                 ),
-                PopupMenuButton<VoidCallback>(
-                  tooltip: '댓글 더보기',
-                  icon: const Icon(Icons.more_horiz, color: Palette.muted),
-                  onSelected: (action) => action(),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: () => report(
-                        '${widget.path}/comments/${Uri.encodeComponent(comment['id'])}/reports',
-                      ),
-                      child: const Text('댓글 신고'),
+              ),
+              PopupMenuButton<VoidCallback>(
+                tooltip: '${index + 1}번째 댓글 더보기',
+                icon: const Icon(Icons.more_horiz, color: Palette.muted),
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: () => report(
+                      '${widget.path}/comments/${Uri.encodeComponent(comment['id'])}/reports',
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    child: const Text('댓글 신고'),
+                  ),
+                ],
+              ),
+            ],
           ),
       ],
     );

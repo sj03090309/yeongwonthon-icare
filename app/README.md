@@ -6,8 +6,8 @@ Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정�
 
 - **홈**은 로그인한 보호자의 가족을 조회한다. 선택한 자녀의 최신 리포트에서 관심사와 관측 기간을 읽고, 관심사를 펼치면 설명이 나온다. 서버가 보낸 대화 질문은 관심사 목록 아래 밝은 ‘오늘 건넬 질문’ 카드 한 곳에 표시한다.
 - **분석**은 오늘을 포함한 최근 7일의 합계와 일별 흐름을 요약 카드에 보여준다. 날짜별 이용 기록에서는 최근 7일을 먼저 표시하고 ‘달력 보기’에서 월 달력을 연다. 하루나 기간을 선택하면 앱별 이용시간과 합계를 볼 수 있다. 하루 사용 목표는 요약 카드 아래에서 확인하고 저장한다. [DesignBookmark Date range](https://designbookmark.com/motion#db-date-range)
-- **커뮤니티**는 서버에 공개된 글과 댓글을 표시한다. 글을 누르면 읽기 화면이 열리고, 글이나 댓글의 더보기 메뉴에서 신고할 수 있다. 같은 계정으로 피드를 갱신하는 동안 기존 내용이 표시된다. [API 연결 방법](../admin_server/README.md)
-- **내 정보**의 이용권 카드에서 I-CARE PASS 상품을 비교한다. 가상 구독이 활성화된 로컬 테스트 환경에서 BASIC, BLUE, GOLD를 변경할 수 있다. 계정의 구독 상태는 서버에서 읽으며 실제 결제는 발생하지 않는다. [구독 명세](../docs/docs/06_Business_Model_and_Billing.md)
+- **커뮤니티**는 서버에 공개된 글과 댓글을 표시한다. 검색은 불러온 글의 제목, 작성자, 주제를 대상으로 한다. 글과 댓글은 각각의 더보기 메뉴에서 신고할 수 있으며, 일시적인 갱신 실패에는 같은 계정의 최근 내용을 다시 보여준다. [API 연결 방법](../admin_server/README.md)
+- **내 정보 → 플랜 비교**에서 BASIC, BLUE, GOLD의 월 표시 가격과 혜택을 바꿔 본다. 가상 구독이 활성화된 환경에서는 확인 화면에서 실제 청구 금액 0원을 확인하고 변경할 수 있다. 계정의 구독 상태는 서버에서 읽는다. [구독 명세](../docs/docs/06_Business_Model_and_Billing.md) · [DesignBookmark Plan switch](https://designbookmark.com/motion#db-plan-switch)
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
 
 로그인 전, 자녀 미연결, 동의 필요, 수신 기록 없음, 분석 대기, 조회 실패를 화면에서 구분한다. 서버가 이전 리포트를 반환하면 원래 갱신 시각을 함께 표시한다. 디자인 시안은 `--dart-define=ICARE_DESIGN_PREVIEW=true`로 별도 실행한다. 예시 분석의 ‘이틀간의 이용 기록’에서도 같은 캘린더가 열린다. 날짜를 옮기거나 기간을 고르는 동작은 시스템의 동작 줄이기 설정을 따른다.
