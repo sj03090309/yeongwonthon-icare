@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:icare_admin_server/api.dart';
 import 'package:icare_admin_server/demo.dart';
-import 'package:icare_admin_server/store.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:shelf_proxy/shelf_proxy.dart';
@@ -57,9 +56,12 @@ Future<void> main(List<String> args) async {
         ConsoleMode.live => '${root.path}/server/icare.sqlite3',
       };
   File(dbPath).parent.createSync(recursive: true);
-  final store = Store(dbPath, '${root.path}/server/internal/api/schema.sql');
+  final store = openConsoleStore(
+    dbPath,
+    '${root.path}/server/internal/api/schema.sql',
+    mode,
+  );
   try {
-    configureDataMode(store, mode);
     final api = AdminApi(
       store,
       mode: mode,

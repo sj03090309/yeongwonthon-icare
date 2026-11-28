@@ -331,7 +331,11 @@ func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "INVALID_RANGE")
 		return
 	}
-	s.generateReport(w, r, u, body, end)
+	obs := &operationResponse{ResponseWriter: w}
+	s.generateReport(obs, r, u, body, end)
+	if obs.status >= http.StatusInternalServerError && r.Context().Err() == nil {
+		s.recordOperation("report", body.Source, "error", obs.code, obs.requestID)
+	}
 }
 
 func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, body reportRequest, end time.Time) {

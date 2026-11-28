@@ -7,6 +7,7 @@ import 'package:icare_admin_server/api.dart';
 import 'package:icare_admin_server/demo.dart';
 import 'package:icare_admin_server/store.dart';
 import 'package:shelf/shelf.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -108,9 +109,33 @@ void main() {
     store.db.execute('UPDATE admin_sessions SET expires_ms=0');
     expect((await req('GET', 'moderation', cookie: next)).statusCode, 401);
   });
+  test('운영자 암호 변경 시 변경 전 세션을 만료시킨다', () async {
+    final oldCookie = await login();
+    api = AdminApi(
+      store,
+      mode: ConsoleMode.live,
+      username: 'operator',
+      password: 'new-test-only-value',
+    );
+    expect((await req('GET', 'users', cookie: oldCookie)).statusCode, 401);
+    final response = await req(
+      'POST',
+      'login',
+      body: {'username': 'operator', 'password': 'new-test-only-value'},
+    );
+    expect(response.statusCode, 200);
+    expect(
+      (await req(
+        'GET',
+        'users',
+        cookie: response.headers['set-cookie']!.split(';').first,
+      )).statusCode,
+      200,
+    );
+  });
   test('외부 운영 로그인에는 올바른 TOTP와 보안 쿠키가 필요하다', () async {
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
-    api = AdminApi(
+    AdminApi liveApi() => AdminApi(
       store,
       mode: ConsoleMode.live,
       username: 'operator',
@@ -119,6 +144,7 @@ void main() {
       secureCookie: true,
       publicOrigin: 'https://admin.example.test',
     );
+    api = liveApi();
     final credentials = {'username': 'operator', 'password': 'test-only-value'};
     expect((await req('POST', 'login', body: credentials)).statusCode, 401);
     final counter = ByteData(8)
@@ -131,13 +157,18 @@ void main() {
     final n =
         ByteData.sublistView(Uint8List.fromList(digest)).getUint32(offset) &
         0x7fffffff;
-    final reply = await req(
-      'POST',
-      'login',
-      body: {...credentials, 'otp': (n % 1000000).toString().padLeft(6, '0')},
-    );
+    final input = {
+      ...credentials,
+      'otp': (n % 1000000).toString().padLeft(6, '0'),
+    };
+    final reply = await req('POST', 'login', body: input);
     expect(reply.statusCode, 200);
     expect(reply.headers['set-cookie'], contains('; Secure'));
+    store.db.close();
+    store = Store(dbPath, schema);
+    api = liveApi();
+    expect((await req('POST', 'login', body: input)).statusCode, 401);
+    expect(store.count('SELECT count(*) FROM admin_sessions'), 1);
   });
   test('Android 세션 해지, 재전송, 복구, 낡은 요청과 개인정보 최소 조회', () async {
     configureDataMode(store, ConsoleMode.demo);
@@ -180,6 +211,15 @@ void main() {
       );
     }
     expect(
+      (await req(
+        'PATCH',
+        path,
+        cookie: cookie,
+        body: {...suspend, 'reason': '다른 조치 사유'},
+      )).statusCode,
+      409,
+    );
+    expect(
       store.count(
         'SELECT count(*) FROM sessions WHERE user_id=? AND revoked_at IS NULL',
         [id],
@@ -216,6 +256,24 @@ void main() {
     store = Store(dbPath, schema);
     expect(store.member(id)['status'], 'active');
     expect(store.history('member', id), hasLength(2));
+    store.setMember(
+      id,
+      'suspended',
+      2,
+      suspend['reason']! as String,
+      'operator',
+    );
+    expect(
+      () => store.setMember(
+        id,
+        'suspended',
+        0,
+        suspend['reason']! as String,
+        'operator',
+      ),
+      throwsA(isA<ApiError>().having((e) => e.status, 'status', 409)),
+    );
+    expect(store.history('member', id), hasLength(3));
   });
   test('신고 결정과 게시 상태는 한 번만 저장되며 서로 다른 두 결정은 충돌한다', () async {
     configureDataMode(store, ConsoleMode.demo);
@@ -248,6 +306,15 @@ void main() {
         200,
       );
     }
+    expect(
+      (await req(
+        'POST',
+        'moderation/$id/decision',
+        cookie: cookie,
+        body: {...decision, 'reason': '다른 조치 사유'},
+      )).statusCode,
+      409,
+    );
     expect(
       (await req(
         'POST',
@@ -295,6 +362,31 @@ void main() {
     expect(() => configureDataMode(store, ConsoleMode.demo), throwsStateError);
     expect(() => configureDataMode(store, ConsoleMode.live), throwsStateError);
   });
+  test('시연 모드로 열 수 없는 기존 운영 DB에는 스키마도 쓰지 않는다', () {
+    final path = '${tmp.path}/legacy.sqlite3';
+    var legacy = sqlite3.open(path);
+    legacy.execute('''
+      CREATE TABLE users(id TEXT PRIMARY KEY, role TEXT NOT NULL, created_at TEXT NOT NULL);
+      INSERT INTO users VALUES('legacy-member','parent','2026-11-29');
+    ''');
+    legacy.close();
+    expect(
+      () => openConsoleStore(path, schema, ConsoleMode.demo),
+      throwsStateError,
+    );
+    legacy = sqlite3.open(path);
+    addTearDown(() => legacy.close());
+    expect(
+      legacy
+          .select("SELECT name FROM sqlite_schema WHERE type='table'")
+          .map((r) => r['name']),
+      ['users'],
+    );
+    expect(
+      legacy.select('PRAGMA journal_mode').single['journal_mode'],
+      'delete',
+    );
+  });
   test('실기기, 합성, 출처 미확인 집계 및 시연 DB 격리', () {
     configureDataMode(store, ConsoleMode.demo);
     final live = store.overview(7, 'live'),
@@ -337,5 +429,69 @@ void main() {
       );
     }
     expect(store.overview(7, 'synthetic')['oldestPending'], isNull);
+  });
+  test('운영 오류를 종류별로 찾고 선택한 기간과 출처를 지킨다', () async {
+    final cookie = await login();
+    final initial = store.overview(7, 'live');
+    final start = initial['periodStart'] as int;
+    final now = initial['asOf'] as int;
+    expect((start + Store.kstMs) % Store.dayMs, 0);
+    void event(
+      int at,
+      String kind,
+      String source,
+      String outcome,
+      String code,
+      String id,
+    ) {
+      store.db.execute(
+        'INSERT INTO ops_events(at_ms,kind,source,outcome,code,request_id) VALUES(?,?,?,?,?,?)',
+        [at, kind, source, outcome, code, id],
+      );
+    }
+
+    event(start - 1, 'upload', 'live', 'ok', '', 'old-upload');
+    event(now + Store.dayMs, 'upload', 'live', 'ok', '', 'future-upload');
+    event(start, 'report', 'live', 'rules', '', 'report-success');
+    event(start, 'report', 'live', 'error', 'MODEL_ERROR', 'early-report');
+    event(start, 'report', 'synthetic', 'error', 'MODEL_ERROR', 'other-source');
+    event(start, 'consent', 'shared', 'revoked', '', 'confirmed');
+    event(start - 1, 'consent', 'shared', 'revoked', '', 'old-consent');
+    for (var i = 0; i < 31; i++) {
+      event(now, 'upload', 'live', 'error', 'INVALID_REQUEST', 'upload-$i');
+    }
+
+    final all = await payload(await req('GET', 'overview', cookie: cookie));
+    expect(all['attempts'], 31);
+    expect(all['uploadSuccesses'], 0);
+    expect(all['lastUpload'], start - 1);
+    expect(all['lastReport'], start);
+    expect(all['consentRevocations'], 1);
+    expect(all['matchingErrors'], 32);
+    expect(all['recentErrors'], hasLength(30));
+    expect((all['recentErrors'] as List).first['requestId'], 'upload-30');
+
+    final filtered = await payload(
+      await req(
+        'GET',
+        'overview?errorKind=report&errorCode=MODEL_ERROR',
+        cookie: cookie,
+      ),
+    );
+    expect(filtered['matchingErrors'], 1);
+    expect(
+      (filtered['recentErrors'] as List).single['requestId'],
+      'early-report',
+    );
+    expect(filtered['errorGroups'], hasLength(2));
+    expect(store.overview(7, 'unknown')['consentRevocations'], 1);
+    expect(
+      (await req(
+        'GET',
+        'overview?errorKind=consent',
+        cookie: cookie,
+      )).statusCode,
+      422,
+    );
   });
 }
