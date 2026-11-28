@@ -45,6 +45,11 @@ void main() {
           'parents': 0,
           'children': 0,
           'families': 0,
+          'billing': {
+            'planCounts': {'basic': 1, 'blue': 2, 'gold': 3},
+            'simulatedMonthlyEquivalentKrw': 79500,
+            'actualCollectedKrw': 0,
+          },
           'errorGroups': [upload, report],
           'matchingErrors': errors.length,
           'recentErrors': [
@@ -94,6 +99,20 @@ void main() {
     expect(find.text('report-req'), findsNothing);
     expect(find.text('upload-req'), findsOneWidget);
     expect(find.textContaining('리포트 생성 · 모델 응답 실패'), findsOneWidget);
+    await tester.dragFrom(
+      tester.getBottomRight(
+            find.byKey(const PageStorageKey('overview-scroll')),
+          ) -
+          const Offset(150, 60),
+      const Offset(0, -1400),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('보호자 구독 분포'), findsOneWidget);
+    expect(find.text('BASIC'), findsOneWidget);
+    expect(find.text('BLUE'), findsOneWidget);
+    expect(find.text('GOLD'), findsOneWidget);
+    expect(find.text('가상 구독 월 환산액 79,500원'), findsOneWidget);
+    expect(find.text('실수납액 0원'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -2,18 +2,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
+import '../../platform/child_collection_control.dart';
+import '../../platform/collection_bridge.dart';
 import '../../platform/device_bridge.dart';
+import '../billing/billing_data.dart';
+import '../billing/billing_page.dart';
 import 'community_post_page.dart';
 import 'design.dart';
 import 'session_store.dart';
-import '../../platform/child_collection_control.dart';
-import '../../platform/collection_bridge.dart';
 
 typedef _Json = Map<String, dynamic>;
 
@@ -37,7 +39,11 @@ class CommunityConnection extends ChangeNotifier {
                        CollectionBridge(baseUrl, child, scope: scope),
                  )
                : null),
-       _client = client ?? http.Client();
+       _client = client ?? http.Client() {
+    if (role == 'parent') {
+      _billing = BillingData(_billingRequest, _testDeviceKey);
+    }
+  }
 
   final Uri base;
   final http.Client _client;
@@ -48,6 +54,9 @@ class CommunityConnection extends ChangeNotifier {
   String? _token, supportId;
   bool _closed = false;
   Future<void>? _restoration;
+  BillingData? _billing;
+
+  BillingData? get billing => _billing;
 
   Future<Map<String, dynamic>> get(String path) async {
     final generation = collectionControl?.generation;
@@ -234,12 +243,15 @@ class CommunityConnection extends ChangeNotifier {
         _token = null;
         return;
       }
-      supportId = me['id'] as String;
-      if (saved['id'] != supportId) {
+      final id = me['id'] as String;
+      if (saved['id'] != id) {
         await sessionStore?.write(
-          jsonEncode({'token': token, 'device': _deviceKey, 'id': supportId}),
+          jsonEncode({'token': token, 'device': _deviceKey, 'id': id}),
         );
       }
+      if (_closed) return;
+      supportId = id;
+      _billing?.setSession(id, subscription: me['subscription']);
       notifyListeners();
       try {
         await _syncCollection(me, generation: generation);
@@ -291,6 +303,7 @@ class CommunityConnection extends ChangeNotifier {
       if (!_closed && session == _token) {
         _token = null;
         supportId = null;
+        _billing?.setSession(null);
         if (sessionStore != null) {
           try {
             await sessionStore!.write(jsonEncode({'device': _deviceKey}));
@@ -298,7 +311,7 @@ class CommunityConnection extends ChangeNotifier {
         }
         notifyListeners();
       }
-      throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.');
+      throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.', 401);
     }
     if (reply.statusCode != 200) {
       if (reply.statusCode == 403 && _consentRequired(reply)) {
@@ -310,7 +323,7 @@ class CommunityConnection extends ChangeNotifier {
         404 => '요청한 내용을 찾을 수 없어요.',
         429 => '잠시 후 다시 시도해 주세요.',
         _ => '요청을 처리하지 못했어요. 다시 시도해 주세요.',
-      });
+      }, reply.statusCode);
     }
     return jsonDecode(utf8.decode(reply.bodyBytes)) as _Json;
   }
@@ -326,7 +339,38 @@ class CommunityConnection extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> profile() => get('me');
+  Future<_Json> _billingRequest(
+    String path, {
+    _Json? body,
+    String? requestKey,
+  }) async {
+    if (_closed || role != 'parent' || _token == null || supportId == null) {
+      throw const BillingRequestFailure('부모 계정으로 로그인해 주세요.', 401);
+    }
+    try {
+      return await _request(path, body: body, idempotencyKey: requestKey);
+    } on _CommunityError catch (error) {
+      final message = switch ((error.statusCode, body != null)) {
+        (403, true) => '이 환경에서는 가상 구독을 변경할 수 없어요.',
+        (409, true) => '변경 요청이 충돌했어요. 현재 이용권을 다시 조회해 주세요.',
+        _ => error.message,
+      };
+      throw BillingRequestFailure(message, error.statusCode);
+    }
+  }
+
+  Future<Map<String, dynamic>> profile() async {
+    final billing = _billing;
+    final version = billing?.sessionVersion;
+    final result = await get('me');
+    if (!_closed &&
+        billing != null &&
+        version != null &&
+        result['id'] == supportId) {
+      billing.seedSubscription(version, result['subscription']);
+    }
+    return result;
+  }
 
   Future<Map<String, dynamic>> latestReport(String child) => _request(
     'children/${Uri.encodeComponent(child)}/reports/latest',
@@ -370,20 +414,23 @@ class CommunityConnection extends ChangeNotifier {
     if (_closed) return;
     _token = token;
     supportId = id;
+    _billing?.setSession(id, subscription: result['subscription']);
     notifyListeners();
   }
 
   @override
   void dispose() {
     _closed = true;
+    _billing?.dispose();
     _client.close();
     super.dispose();
   }
 }
 
 class _CommunityError implements Exception {
-  const _CommunityError(this.message);
+  const _CommunityError(this.message, [this.statusCode]);
   final String message;
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -513,6 +560,13 @@ class _ParentAccountState extends State<ParentAccount> {
             ),
           ),
           if (error != null) Text(error!),
+          if (widget.connection.billing case final billing?) ...[
+            const SizedBox(height: 16),
+            BillingAccountCard(
+              key: ValueKey(billing.sessionVersion),
+              data: billing,
+            ),
+          ],
           const SizedBox(height: 20),
           Text('지원용 계정 ID', style: lettering(19, weight: FontWeight.w700)),
           const SizedBox(height: 8),
@@ -554,169 +608,464 @@ class ConnectedCommunity extends StatefulWidget {
   State<ConnectedCommunity> createState() => _ConnectedCommunityState();
 }
 
+class _CommunityLoad {
+  Future<_Json>? future;
+  Future<_Json>? _pending;
+  _Json? lastData;
+
+  bool get loading => _pending != null;
+
+  Future<void> refresh(Future<_Json> Function() read) async {
+    final request = _pending ?? read();
+    future = _pending = request;
+    try {
+      final data = await request;
+      if (identical(_pending, request)) lastData = data;
+    } catch (error) {
+      if (identical(_pending, request) && !_recoverable(error)) {
+        lastData = null;
+      }
+    } finally {
+      if (identical(_pending, request)) _pending = null;
+    }
+  }
+
+  void reset() {
+    future = _pending = null;
+    lastData = null;
+  }
+
+  // Keep data on a transient connection error. New access or visibility
+  // errors must take effect immediately, including deleted or hidden posts.
+  static bool _recoverable(Object error) =>
+      error is _CommunityError &&
+      (error.statusCode == null ||
+          error.statusCode == 429 ||
+          error.statusCode! >= 500);
+}
+
+List<String> _communityTags(_Json post) {
+  final value = post['tags'];
+  if (value is! List) return const [];
+  return value
+      .whereType<String>()
+      .map((tag) => tag.trim())
+      .where((tag) => tag.isNotEmpty)
+      .toSet()
+      .toList();
+}
+
+class _CommunityStatus extends StatelessWidget {
+  const _CommunityStatus(this.message, {this.action, this.onPressed});
+
+  final String message;
+  final String? action;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message, style: lettering(15, color: Palette.muted)),
+          if (action case final label?)
+            TextButton(onPressed: onPressed, child: Text(label)),
+        ],
+      ),
+    ),
+  );
+}
+
 class _ConnectedCommunityState extends State<ConnectedCommunity> {
-  Future<_Json>? posts;
+  final _load = _CommunityLoad();
+  final _search = TextEditingController();
+  bool _showSearch = false;
+
+  bool get _activeAccount =>
+      widget.supportId != null &&
+      widget.supportId == widget.connection.supportId;
+
   @override
   void initState() {
     super.initState();
-    reload();
+    unawaited(_reload());
   }
 
   @override
   void didUpdateWidget(ConnectedCommunity old) {
     super.didUpdateWidget(old);
-    if (old.supportId != widget.supportId || (!old.visible && widget.visible)) {
-      reload();
+    if (old.connection != widget.connection ||
+        old.supportId != widget.supportId) {
+      _load.reset();
+      _search.clear();
+      _showSearch = false;
+      unawaited(_reload());
+    } else if (!old.visible && widget.visible) {
+      unawaited(_reload());
     }
   }
 
-  void reload() {
-    posts = widget.supportId != null && widget.visible
-        ? widget.connection._request('posts', query: const {'source': 'live'})
-        : null;
+  @override
+  void dispose() {
+    _load.reset();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() => _activeAccount && widget.visible
+      ? _load.refresh(
+          () => widget.connection._request(
+            'posts',
+            query: const {'source': 'live'},
+          ),
+        )
+      : Future.value();
+
+  Future<void> _refresh() {
+    if (!_activeAccount || !widget.visible) return Future.value();
+    final request = _reload();
+    setState(() {});
+    return request;
   }
 
   Future<void> open(_Json post) async {
+    final connection = widget.connection;
+    final account = widget.supportId;
+    if (account == null || connection.supportId != account) return;
+    FocusScope.of(context).unfocus();
     final id = Uri.encodeComponent(post['id'] as String);
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) =>
-            _PostPage(connection: widget.connection, path: 'posts/$id'),
+        builder: (_) => _PostPage(
+          connection: connection,
+          supportId: account,
+          path: 'posts/$id',
+        ),
       ),
     );
-    if (mounted) setState(reload);
+    if (mounted &&
+        widget.connection == connection &&
+        widget.supportId == account &&
+        connection.supportId == account) {
+      await _refresh();
+    }
   }
 
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 4, 20, 95),
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text('커뮤니티', style: lettering(28, weight: FontWeight.w800)),
-          ),
-          if (widget.supportId != null)
-            IconButton(
-              tooltip: '새로고침',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => setState(reload),
-            ),
-        ],
+  void _toggleSearch() => setState(() {
+    _showSearch = !_showSearch;
+    if (!_showSearch) _search.clear();
+  });
+
+  bool _matches(_Json post, List<String> words) {
+    final text = [
+      post['title'] as String,
+      post['authorAlias'] as String,
+      ..._communityTags(post),
+    ].join(' ').toLowerCase();
+    return words.every(text.contains);
+  }
+
+  Widget _searchField() => Padding(
+    padding: const EdgeInsets.only(top: 10, bottom: 8),
+    child: TextField(
+      controller: _search,
+      autofocus: true,
+      textInputAction: TextInputAction.search,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: '제목, 작성자, 주제 검색',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _search.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: '검색어 지우기',
+                onPressed: () => setState(_search.clear),
+                icon: const Icon(Icons.cancel_outlined),
+              ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      const SizedBox(height: 12),
-      if (widget.supportId == null)
-        OutlinedButton(
-          onPressed: widget.openAccount,
-          child: const Text('내 정보에서 로그인'),
-        )
-      else
-        FutureBuilder<_Json>(
-          future: posts,
-          builder: (context, result) {
-            if (result.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (result.hasError) return Text(result.error.toString());
-            final list = (result.data!['posts'] as List).cast<_Json>();
-            if (list.isEmpty) return const Text('표시할 게시글이 없어요.');
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_Json>(
+    key: ValueKey((widget.connection, widget.supportId)),
+    future: _load.future,
+    builder: (context, result) {
+      final active = _activeAccount;
+      final data = active ? result.data ?? _load.lastData : null;
+      final all = (data?['posts'] as List?)?.cast<_Json>() ?? const [];
+      final words = _search.text.trim().toLowerCase().split(RegExp(r'\s+'));
+      final searching = _showSearch && _search.text.trim().isNotEmpty;
+      final shown = searching
+          ? all.where((post) => _matches(post, words)).toList()
+          : all;
+
+      final list = ListView.builder(
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 95),
+        itemCount: shown.length + 1,
+        itemBuilder: (context, index) {
+          if (index > 0) {
+            final post = shown[index - 1];
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final post in list)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(post['title']),
-                    subtitle: Text(post['authorAlias']),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => open(post),
+                if (index > 1) const Divider(height: 1, color: Palette.line),
+                CommunityListRow(
+                  title: post['title'] as String,
+                  byline: post['authorAlias'] as String,
+                  tags: _communityTags(post),
+                  authorBadge: BillingPlanId.parsePaidBadge(
+                    post['authorBadge'],
                   ),
+                  onTap: () => open(post),
+                ),
               ],
             );
-          },
-        ),
-    ],
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '커뮤니티',
+                        style: lettering(28, weight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  if (active && (_showSearch || all.length > 1))
+                    IconButton(
+                      tooltip: _showSearch ? '검색 닫기' : '글 검색',
+                      icon: Icon(
+                        _showSearch ? Icons.close : Icons.search_rounded,
+                      ),
+                      onPressed: _toggleSearch,
+                    ),
+                  if (active)
+                    IconButton(
+                      tooltip: _load.loading ? '새로고치는 중' : '새로고침',
+                      icon: const Icon(Icons.refresh),
+                      onPressed: _load.loading ? null : _refresh,
+                    ),
+                ],
+              ),
+              if (active && _showSearch) _searchField(),
+              const SizedBox(height: 8),
+              if (!active)
+                _CommunityStatus(
+                  '보호자 계정으로 로그인하면 커뮤니티 글을 읽을 수 있어요.',
+                  action: '내 정보에서 로그인',
+                  onPressed: widget.openAccount,
+                )
+              else if (result.hasError)
+                _CommunityStatus(
+                  data == null
+                      ? result.error.toString()
+                      : '최신 글을 불러오지 못했어요. 이전 목록을 표시하고 있어요.',
+                  action: '다시 불러오기',
+                  onPressed: _refresh,
+                )
+              else if (data == null && _load.loading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 28),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: '게시글 불러오는 중',
+                    ),
+                  ),
+                )
+              else if (data != null && all.isEmpty)
+                const _CommunityStatus('아직 게시글이 없어요.'),
+              if (searching && all.isNotEmpty && shown.isEmpty)
+                _CommunityStatus(
+                  '검색 결과가 없어요.',
+                  action: '전체 글 보기',
+                  onPressed: () => setState(_search.clear),
+                ),
+            ],
+          );
+        },
+      );
+      return active
+          ? RefreshIndicator(
+              onRefresh: _refresh,
+              semanticsLabel: '커뮤니티 글 새로고침',
+              child: list,
+            )
+          : list;
+    },
   );
 }
 
 class _PostPage extends StatefulWidget {
-  const _PostPage({required this.connection, required this.path});
+  const _PostPage({
+    required this.connection,
+    required this.supportId,
+    required this.path,
+  });
   final CommunityConnection connection;
-  final String path;
+  final String supportId, path;
   @override
   State<_PostPage> createState() => _PostPageState();
 }
 
 class _PostPageState extends State<_PostPage> {
-  late Future<_Json> post = widget.connection._request(
-    widget.path,
-    query: const {'source': 'live'},
+  static const _sessionChanged = '세션이 변경되었어요. 다시 로그인하세요.';
+  final _load = _CommunityLoad();
+
+  bool get _activeAccount => widget.connection.supportId == widget.supportId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_activeAccount) unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _load.reset();
+    super.dispose();
+  }
+
+  Future<void> _reload() => _load.refresh(
+    () => widget.connection._request(
+      widget.path,
+      query: const {'source': 'live'},
+    ),
   );
+
+  Future<void> _refresh() {
+    if (!_activeAccount) return Future.value();
+    final request = _reload();
+    setState(() {});
+    return request;
+  }
+
   Future<void> report(String path) async {
+    if (!_activeAccount) return;
     final receipt = await showDialog<String>(
       context: context,
-      builder: (_) => _ReportForm(connection: widget.connection, path: path),
+      builder: (_) => _ReportForm(
+        connection: widget.connection,
+        supportId: widget.supportId,
+        path: path,
+      ),
     );
-    if (receipt != null && mounted) {
+    if (receipt != null && mounted && _activeAccount) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('신고를 접수했어요. 접수 번호 $receipt')));
     }
   }
 
   @override
-  Widget build(BuildContext context) => CommunityPostPage(
-    onRefresh: () => setState(() {
-      post = widget.connection._request(
-        widget.path,
-        query: const {'source': 'live'},
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.connection,
+    builder: (context, _) {
+      if (!_activeAccount) {
+        return const CommunityPostPage(
+          content: Center(child: Text(_sessionChanged)),
+        );
+      }
+      return FutureBuilder<_Json>(
+        future: _load.future,
+        builder: (context, result) {
+          final item = result.data ?? _load.lastData;
+          return CommunityPostPage(
+            onRefresh: _refresh,
+            refreshing: _load.loading,
+            onReport: item == null
+                ? null
+                : () => report('${widget.path}/reports'),
+            content: item == null
+                ? _placeholder(result)
+                : _article(item, refreshFailed: result.hasError),
+          );
+        },
       );
-    }),
-    content: FutureBuilder<_Json>(
-      future: post,
-      builder: (context, result) {
-        if (result.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (result.hasError) {
-          return Center(child: Text(result.error.toString()));
-        }
-        final item = result.data!,
-            comments = (item['commentItems'] as List? ?? []).cast<_Json>();
-        return CommunityPostArticle(
-          title: item['title'] as String,
-          byline: item['authorAlias'] as String,
-          body: item['body'] as String,
-          footer: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                icon: const Icon(Icons.flag_outlined),
-                label: const Text('글 신고'),
-                onPressed: () => report('${widget.path}/reports'),
-              ),
-            ),
-            for (final comment in comments)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(comment['body']),
-                trailing: IconButton(
-                  tooltip: '댓글 신고',
-                  icon: const Icon(Icons.flag_outlined),
-                  onPressed: () => report(
-                    '${widget.path}/comments/${Uri.encodeComponent(comment['id'])}/reports',
+    },
+  );
+
+  Widget _placeholder(AsyncSnapshot<_Json> result) =>
+      result.connectionState == ConnectionState.done && result.hasError
+      ? Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _CommunityStatus(
+            result.error.toString(),
+            action: '다시 불러오기',
+            onPressed: _refresh,
+          ),
+        )
+      : const Center(
+          child: CircularProgressIndicator(semanticsLabel: '글 불러오는 중'),
+        );
+
+  Widget _article(_Json item, {required bool refreshFailed}) {
+    final comments = (item['commentItems'] as List? ?? []).cast<_Json>();
+    return CommunityPostArticle(
+      title: item['title'] as String,
+      byline: item['authorAlias'] as String,
+      authorBadge: BillingPlanId.parsePaidBadge(item['authorBadge']),
+      body: item['body'] as String,
+      tags: _communityTags(item),
+      notice: refreshFailed
+          ? _CommunityStatus(
+              '글을 새로 불러오지 못했어요. 이전 내용을 표시하고 있어요.',
+              action: '다시 불러오기',
+              onPressed: _refresh,
+            )
+          : null,
+      comments: [
+        for (final (index, comment) in comments.indexed)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  child: KoreanText(
+                    comment['body'] as String,
+                    style: lettering(16, weight: FontWeight.w400, height: 1.62),
                   ),
                 ),
               ),
-          ],
-        );
-      },
-    ),
-  );
+              PopupMenuButton<VoidCallback>(
+                tooltip: '${index + 1}번째 댓글 더보기',
+                icon: const Icon(Icons.more_horiz, color: Palette.muted),
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: () => report(
+                      '${widget.path}/comments/${Uri.encodeComponent(comment['id'])}/reports',
+                    ),
+                    child: const Text('댓글 신고'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 }
 
 class _ReportForm extends StatefulWidget {
-  const _ReportForm({required this.connection, required this.path});
+  const _ReportForm({
+    required this.connection,
+    required this.supportId,
+    required this.path,
+  });
   final CommunityConnection connection;
-  final String path;
+  final String supportId, path;
   @override
   State<_ReportForm> createState() => _ReportFormState();
 }
@@ -734,6 +1083,10 @@ class _ReportFormState extends State<_ReportForm> {
 
   Future<void> submit() async {
     if (busy || reason.text.trim().isEmpty) return;
+    if (widget.connection.supportId != widget.supportId) {
+      setState(() => error = _PostPageState._sessionChanged);
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
