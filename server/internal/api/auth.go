@@ -33,11 +33,8 @@ func randomToken() (string, error) {
 func hashed(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
 
 func writeError(w http.ResponseWriter, status int, code string) {
-	id, err := randomToken()
-	if err != nil {
-		id = "unavailable"
-	}
-	if o, ok := w.(*uploadObservation); ok {
+	id := operationID()
+	if o, ok := w.(*operationResponse); ok {
 		o.code = code
 		o.requestID = id
 	}

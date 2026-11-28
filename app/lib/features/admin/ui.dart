@@ -61,6 +61,9 @@ String timeText(dynamic v) {
   return '${z(d.month)}.${z(d.day)}  ${z(d.hour)}:${z(d.minute)}';
 }
 
+String fullTimeText(dynamic v) =>
+    v == null ? '기록 없음' : '${dayText(v)} ${clockText(v)} KST';
+
 String clockText(dynamic v) {
   final d = kst(v);
   return '${z(d.hour)}:${z(d.minute)}';
@@ -95,6 +98,7 @@ String errorName(String code) =>
       'CONFLICT': '중복 데이터 충돌',
       'FORBIDDEN': '접근 권한 없음',
       'INTERNAL_ERROR': '서버 처리 오류',
+      'SERVICE_UNAVAILABLE': '서비스 일시 중단',
     }[code] ??
     code;
 
@@ -149,9 +153,11 @@ class Tag extends StatelessWidget {
           ),
           const SizedBox(width: 6),
         ],
-        Text(
-          label,
-          style: font(11.5, w: FontWeight.w700, c: fg),
+        Flexible(
+          child: Text(
+            label,
+            style: font(11.5, w: FontWeight.w700, c: fg),
+          ),
         ),
       ],
     ),
@@ -162,7 +168,9 @@ Widget stateTag(String s) => switch (s) {
   'pending' => Tag('미처리', fg: warning, bg: warningTint, dot: true),
   'suspended' ||
   'hidden' => Tag(stateNames[s]!, fg: critical, bg: criticalTint, dot: true),
-  _ => Tag(stateNames[s] ?? s, fg: healthy, bg: healthyTint, dot: true),
+  'active' ||
+  'kept' => Tag(stateNames[s]!, fg: healthy, bg: healthyTint, dot: true),
+  _ => const Tag('상태 미확인', dot: true),
 };
 
 class Glyph extends StatelessWidget {
@@ -226,9 +234,15 @@ class Act extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 17), const SizedBox(width: 7)],
-          Text(
-            label,
-            style: font(13, w: FontWeight.w700, c: onTap == null ? muted : fg),
+          Flexible(
+            child: Text(
+              label,
+              style: font(
+                13,
+                w: FontWeight.w700,
+                c: onTap == null ? muted : fg,
+              ),
+            ),
           ),
         ],
       ),
@@ -278,7 +292,12 @@ class Pick extends StatelessWidget {
             Icon(icon, size: 16, color: muted),
             const SizedBox(width: 7),
           ],
-          Text(items[value] ?? value, style: font(12.5, w: FontWeight.w700)),
+          Flexible(
+            child: Text(
+              items[value] ?? value,
+              style: font(12.5, w: FontWeight.w700),
+            ),
+          ),
           const SizedBox(width: 6),
           const Icon(Icons.expand_more, size: 17, color: muted),
         ],
@@ -382,14 +401,28 @@ class BlockTitle extends StatelessWidget {
   final Widget? action;
   const BlockTitle(this.title, {super.key, this.action});
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: font(20, w: FontWeight.w700)),
-      ),
-      ?action,
-    ],
-  );
+  Widget build(BuildContext context) {
+    final heading = Semantics(
+      header: true,
+      child: Text(title, style: font(20, w: FontWeight.w700)),
+    );
+    final control = action;
+    if (control == null) return heading;
+    if (MediaQuery.sizeOf(context).width < 320 ||
+        MediaQuery.textScalerOf(context).scale(13) > 18) {
+      return Wrap(
+        spacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [heading, control],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: heading),
+        control,
+      ],
+    );
+  }
 }
 
 class PageTitle extends StatelessWidget {
@@ -402,12 +435,15 @@ class PageTitle extends StatelessWidget {
       final headings = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: font(
-              box.maxWidth < 650 ? 34 : 42,
-              w: FontWeight.w700,
-              h: 1.2,
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: font(
+                box.maxWidth < 650 ? 34 : 42,
+                w: FontWeight.w700,
+                h: 1.2,
+              ),
             ),
           ),
           const SizedBox(height: 7),
@@ -415,7 +451,7 @@ class PageTitle extends StatelessWidget {
         ],
       );
       if (controls == null) return headings;
-      if (box.maxWidth < 650) {
+      if (box.maxWidth < 650 || MediaQuery.textScalerOf(c).scale(13) > 18) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [headings, const SizedBox(height: 14), controls!],
@@ -438,13 +474,16 @@ class TextAction extends StatelessWidget {
     this.onTap, {
     super.key,
     this.icon = Icons.chevron_right_rounded,
+    this.focusNode,
   });
   final String label;
   final VoidCallback onTap;
   final IconData icon;
+  final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) => TextButton(
     onPressed: onTap,
+    focusNode: focusNode,
     style: TextButton.styleFrom(
       foregroundColor: accent,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -453,9 +492,11 @@ class TextAction extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: font(12.5, w: FontWeight.w700, c: accent),
+        Flexible(
+          child: Text(
+            label,
+            style: font(12.5, w: FontWeight.w700, c: accent),
+          ),
         ),
         const SizedBox(width: 5),
         Icon(icon, size: 16),
@@ -474,10 +515,13 @@ class MessageBox extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: font(14, c: muted),
+        Semantics(
+          liveRegion: retry != null,
+          child: Text(
+            message,
+            textAlign: TextAlign.center,
+            style: font(14, c: muted),
+          ),
         ),
         if (retry != null) ...[
           const SizedBox(height: 12),
