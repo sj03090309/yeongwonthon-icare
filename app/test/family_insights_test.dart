@@ -42,6 +42,9 @@ void main() {
               'interests': [
                 {'keyword': '서버 관심사', 'description': '최근에 받은 관측 기록'},
               ],
+              'actions': [
+                {'kind': 'conversation', 'title': '어떤 점이 재미있었어?'},
+              ],
             };
           case '/v1/children/b/usage':
             if (consent) {
@@ -103,6 +106,11 @@ void main() {
     await tester.tap(find.text('자녀 · b').last);
     await tester.pumpAndSettle();
     expect(find.text('서버 관심사'), findsOneWidget);
+    expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
+    await tester.tap(find.text('서버 관심사'));
+    await tester.pumpAndSettle();
+    expect(find.text('최근에 받은 관측 기록'), findsOneWidget);
+    expect(find.textContaining('어떤 점이 재미있었어?'), findsOneWidget);
     await tester.pumpWidget(screen(true));
     await tester.pumpAndSettle();
     expect(find.text('1분 24초'), findsOneWidget);

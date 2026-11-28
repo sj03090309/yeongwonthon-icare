@@ -20,14 +20,14 @@ class ConsoleApi {
       origin = origin ?? Uri.base;
   final http.Client client;
   final Uri origin;
-  bool preview = false;
+  bool quickSession = false;
   Future<Json>? _openingPreview;
   int _generation = 0;
 
   Future<Json> openWorkspace() async {
     final session = await _send('session');
-    preview = session['demo'] == true;
-    return preview && session['authenticated'] != true
+    quickSession = session['demo'] == true || session['local'] == true;
+    return quickSession && session['authenticated'] != true
         ? _openPreview()
         : session;
   }
@@ -56,7 +56,7 @@ class ConsoleApi {
           path == 'session') {
         rethrow;
       }
-      if (!preview) {
+      if (!quickSession) {
         onExpired?.call();
         rethrow;
       }

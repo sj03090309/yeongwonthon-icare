@@ -2,27 +2,29 @@ import 'dart:math';
 
 import 'store.dart';
 
-void configureDataMode(Store s, bool demo) {
+enum ConsoleMode { live, local, demo }
+
+void configureDataMode(Store s, ConsoleMode mode) {
   s.transaction(() {
     s.db.execute(
       'CREATE TABLE IF NOT EXISTS console_mode(mode TEXT PRIMARY KEY)',
     );
     final modes = s.rows('SELECT mode FROM console_mode');
-    final expected = demo ? 'demo' : 'live';
+    final expected = mode.name;
     if (modes.isNotEmpty) {
       if (modes.single['mode'] != expected)
-        throw StateError('실제 DB와 시연 DB의 경로를 구분해 주세요.');
+        throw StateError('운영·로컬·시연 모드별로 전용 DB를 지정해 주세요.');
       return;
     }
-    if (demo &&
+    if (mode != ConsoleMode.live &&
         s.count(
               'SELECT (SELECT count(*) FROM users)+(SELECT count(*) FROM families)+(SELECT count(*) FROM ops_events)+(SELECT count(*) FROM moderation_reports)',
             ) !=
             0) {
-      throw StateError('시연을 시작할 때는 비어 있는 전용 DB가 필요합니다.');
+      throw StateError('로컬이나 시연 모드를 처음 시작할 때는 비어 있는 전용 DB가 필요합니다.');
     }
     s.db.execute('INSERT INTO console_mode VALUES(?)', [expected]);
-    if (demo) _seed(s);
+    if (mode == ConsoleMode.demo) _seed(s);
   });
 }
 

@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
+import 'demo.dart' show ConsoleMode;
 import 'store.dart';
 
 Response _json(
@@ -82,14 +83,20 @@ bool _validOtp(String input, List<int>? key) {
 
 class AdminApi {
   final Store store;
-  final bool demo, secureCookie;
+  final ConsoleMode mode;
+  final bool secureCookie;
+  String? get localOperator => switch (mode) {
+    ConsoleMode.demo => '시연 운영자',
+    ConsoleMode.local => '로컬 운영자',
+    ConsoleMode.live => null,
+  };
   final String username, password;
   final String? publicOrigin;
   final List<int>? totpKey;
   final router = Router();
   AdminApi(
     this.store, {
-    required this.demo,
+    required this.mode,
     this.username = '',
     this.password = '',
     this.secureCookie = false,
@@ -101,14 +108,17 @@ class AdminApi {
       (Request r) => _json({
         'authenticated': actor(r) != null,
         'operator': actor(r),
-        'demo': demo,
+        'demo': mode == ConsoleMode.demo,
+        'local': mode == ConsoleMode.local,
         'totp': totpKey != null,
       }),
     );
     router.post('/v1/admin/login', _login);
     router.post('/v1/admin/demo-session', (Request r) {
-      if (!demo) throw const ApiError(404, '이 환경에서는 시연 계정을 사용할 수 없습니다.');
-      return _createSession('시연 운영자');
+      final operator = localOperator;
+      if (operator == null)
+        throw const ApiError(404, '이 환경에서는 로컬 세션을 사용할 수 없습니다.');
+      return _createSession(operator);
     });
     router.post('/v1/admin/logout', (Request r) {
       final cookie = _cookie(r);
@@ -124,7 +134,7 @@ class AdminApi {
       if (![7, 14, 30].contains(days))
         throw const ApiError(422, '기간을 선택해 주세요.');
       final source = _option(
-        values['source'] ?? (demo ? 'synthetic' : 'live'),
+        values['source'] ?? (mode == ConsoleMode.demo ? 'synthetic' : 'live'),
         ['synthetic', 'live', 'unknown'],
       );
       return _json(store.overview(days!, source));
@@ -207,7 +217,7 @@ class AdminApi {
     );
     if (hits.isEmpty) return null;
     final name = hits.single['operator'] as String;
-    return name == username || (demo && name == '시연 운영자') ? name : null;
+    return name == username || name == localOperator ? name : null;
   }
 
   String requireActor(Request r) =>
@@ -252,7 +262,12 @@ class AdminApi {
       now + 8 * 3600000,
     ]);
     return _json(
-      {'authenticated': true, 'operator': name, 'demo': demo},
+      {
+        'authenticated': true,
+        'operator': name,
+        'demo': mode == ConsoleMode.demo,
+        'local': mode == ConsoleMode.local,
+      },
       extra: {'set-cookie': _setCookie(token, 8 * 3600)},
     );
   }

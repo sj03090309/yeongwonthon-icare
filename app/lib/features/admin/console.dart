@@ -208,7 +208,7 @@ class _SessionGateState extends State<SessionGate> {
   @override
   Widget build(BuildContext context) {
     if (booting) return Scaffold(body: Center(child: waiting()));
-    if (!ready || (demo && operator == null)) {
+    if (!ready || (api.quickSession && operator == null)) {
       return Scaffold(
         body: Center(
           child: MessageBox(problem ?? '콘솔을 여는 중입니다.', retry: start),
@@ -231,7 +231,7 @@ class _SessionGateState extends State<SessionGate> {
       navigate: widget.navigate,
       api: api,
       demo: demo,
-      logout: demo ? null : signout,
+      logout: api.quickSession ? null : signout,
     );
   }
 }
@@ -431,7 +431,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           child: SizedBox.square(dimension: 6),
         ),
         const SizedBox(width: 6),
-        Text(widget.demo ? '로컬 시연' : '운영 환경', style: font(12, c: muted)),
+        Text(
+          widget.demo ? '로컬 시연' : (widget.api.quickSession ? '로컬 연결' : '운영 환경'),
+          style: font(12, c: muted),
+        ),
         if (widget.logout != null)
           IconButton(
             tooltip: '로그아웃',

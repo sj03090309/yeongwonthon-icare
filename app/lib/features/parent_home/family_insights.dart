@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'community_connection.dart';
 import 'design.dart';
+import 'home_designs.dart' show ConversationCard;
 
 typedef _Json = Map<String, dynamic>;
 
@@ -254,7 +255,11 @@ class _Report extends StatelessWidget {
     final period = data['period'] as _Json?;
     final refresh = data['refreshStatus'] as String?;
     final interests = (data['interests'] as List? ?? []).cast<_Json>();
-    final actions = (data['actions'] as List? ?? []).cast<_Json>();
+    final questions = (data['actions'] as List? ?? [])
+        .cast<_Json>()
+        .where((a) => a['kind'] == 'conversation')
+        .map((a) => a['title'] as String)
+        .where((s) => s.trim().isNotEmpty);
     final situation = (data['situation'] as _Json?)?['message'] as String?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,14 +297,9 @@ class _Report extends StatelessWidget {
               ],
             ),
           ),
-        if (actions.isNotEmpty) ...[
+        if (questions.isNotEmpty) ...[
           const SizedBox(height: 12),
-          Text('오늘 건넬 질문', style: lettering(17, weight: FontWeight.w700)),
-          for (final action in actions)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Text(action['title'] as String, style: lettering(16)),
-            ),
+          ConversationCard(question: questions.first),
         ],
         if (situation != null && situation.isNotEmpty)
           Padding(
