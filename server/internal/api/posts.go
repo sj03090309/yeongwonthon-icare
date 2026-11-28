@@ -29,10 +29,15 @@ func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.role(w, r, "parent"); !ok {
 		return
 	}
+	source := r.URL.Query().Get("source")
+	if source != "" && !validSource(source) {
+		writeError(w, 422, "INVALID_REQUEST")
+		return
+	}
 	topic, cursor := r.URL.Query().Get("topic"), r.URL.Query().Get("cursor")
 	rows, err := s.db.QueryContext(r.Context(), `SELECT id,author_alias,source,title,tags FROM community_items
-        WHERE kind='post' AND hidden=0 AND (?='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?))
-        ORDER BY created_at DESC,id`, topic, topic)
+        WHERE kind='post' AND hidden=0 AND (?='' OR source=?) AND (?='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?))
+        ORDER BY created_at DESC,id`, source, source, topic, topic)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
@@ -68,6 +73,11 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.role(w, r, "parent"); !ok {
 		return
 	}
+	source := r.URL.Query().Get("source")
+	if source != "" && !validSource(source) {
+		writeError(w, 422, "INVALID_REQUEST")
+		return
+	}
 	var p post
 	var tags string
 	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
@@ -76,7 +86,7 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(r.Context(), `SELECT id,author_alias,source,title,body,tags FROM community_items WHERE id=? AND kind='post' AND hidden=0`, r.PathValue("postID")).Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &p.Body, &tags)
+	err = tx.QueryRowContext(r.Context(), `SELECT id,author_alias,source,title,body,tags FROM community_items WHERE id=? AND kind='post' AND hidden=0 AND (?='' OR source=?)`, r.PathValue("postID"), source, source).Scan(&p.ID, &p.AuthorAlias, &p.Source, &p.Title, &p.Body, &tags)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "NOT_FOUND")
 		return
@@ -85,7 +95,7 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), "SELECT id,body FROM community_items WHERE kind='comment' AND parent_id=? AND hidden=0 ORDER BY created_at,id", p.ID)
+	rows, err := tx.QueryContext(r.Context(), "SELECT id,body FROM community_items WHERE kind='comment' AND parent_id=? AND hidden=0 AND (?='' OR source=?) ORDER BY created_at,id", p.ID, source, source)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return

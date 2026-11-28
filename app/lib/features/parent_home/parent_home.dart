@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -5,10 +6,12 @@ import 'design.dart';
 import 'community_connection.dart';
 import 'community_post_page.dart';
 import 'home_designs.dart';
+import 'family_insights.dart';
 import 'parent_tab_bar.dart';
 
 class ParentHome extends StatefulWidget {
-  const ParentHome({super.key});
+  const ParentHome({super.key, this.designPreview = false});
+  final bool designPreview;
   @override
   State<ParentHome> createState() => _ParentHomeState();
 }
@@ -24,18 +27,34 @@ class _ParentHomeState extends State<ParentHome>
   late final tabOpacity = tabTransition
       .drive(CurveTween(curve: Curves.easeOutCubic))
       .drive(Tween(begin: .82, end: 1.0));
-  static const apiBase = String.fromEnvironment('ICARE_API_BASE_URL');
+  static const apiBase = String.fromEnvironment(
+    'ICARE_API_BASE_URL',
+    defaultValue: kIsWeb ? '/' : (kDebugMode ? 'http://127.0.0.1:8811' : ''),
+  );
+  String? selectedChild;
   late final CommunityConnection? community;
 
   @override
   void initState() {
     super.initState();
-    community = apiBase.isEmpty
+    community = widget.designPreview || apiBase.isEmpty
         ? null
         : (CommunityConnection(apiBase)..addListener(accountChanged));
   }
 
-  void accountChanged() => setState(() {});
+  void accountChanged() => setState(() {
+    if (community?.supportId == null) selectedChild = null;
+  });
+
+  Widget insights(int index, CommunityConnection connection) => FamilyInsights(
+    connection: connection,
+    supportId: connection.supportId,
+    analysis: index == 1,
+    visible: tab == index,
+    childId: selectedChild,
+    selectChild: (id) => setState(() => selectedChild = id),
+    openAccount: () => selectTab(3),
+  );
 
   @override
   void didChangeDependencies() {
@@ -140,6 +159,7 @@ class _ParentHomeState extends State<ParentHome>
   Widget secondaryTab(BuildContext context, int index) {
     final connection = community;
     if (connection != null) {
+      if (index == 1) return insights(index, connection);
       if (index == 2) {
         return ConnectedCommunity(
           connection: connection,
@@ -196,38 +216,52 @@ class _ParentHomeState extends State<ParentHome>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    extendBody: true,
-    body: SafeArea(
-      bottom: false,
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Icon(Icons.forum_rounded, color: Palette.brand, size: 23),
-            ),
-          ),
-          Expanded(
-            child: FadeTransition(
-              opacity: tabOpacity,
-              child: IndexedStack(
-                index: tab,
-                children: [
-                  const HomeBody(),
-                  for (var i = 1; i < ParentTabBar.tabs.length; i++)
-                    Builder(builder: (context) => secondaryTab(context, i)),
-                ],
+  Widget build(BuildContext context) {
+    if (!widget.designPreview && community == null) {
+      return const Scaffold(
+        body: SafeArea(child: Center(child: Text('앱의 API 서버 주소가 설정되지 않았어요.'))),
+      );
+    }
+    return Scaffold(
+      extendBody: true,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Icon(
+                  Icons.forum_rounded,
+                  color: Palette.brand,
+                  size: 23,
+                ),
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: FadeTransition(
+                opacity: tabOpacity,
+                child: IndexedStack(
+                  index: tab,
+                  children: [
+                    if (community case final connection?)
+                      insights(0, connection)
+                    else
+                      const HomeBody(),
+                    for (var i = 1; i < ParentTabBar.tabs.length; i++)
+                      Builder(builder: (context) => secondaryTab(context, i)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-    bottomNavigationBar: ParentTabBar(
-      selectedIndex: tab,
-      onSelected: selectTab,
-    ),
-  );
+      bottomNavigationBar: ParentTabBar(
+        selectedIndex: tab,
+        onSelected: selectTab,
+      ),
+    );
+  }
 }

@@ -17,7 +17,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 724);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     void expectSelected(String active) {
@@ -76,7 +76,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -1100));
     await tester.pumpAndSettle();
@@ -109,7 +109,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 430);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     double offset() => tester
@@ -132,7 +132,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('디자인 변경'), findsNothing);
@@ -206,7 +206,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(const IcareApp());
+    await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
 
     await tester.tapAt(tester.getCenter(tabWithLabel('커뮤니티')));

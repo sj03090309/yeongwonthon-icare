@@ -30,8 +30,12 @@ class CommunityConnection extends ChangeNotifier {
     ).join();
   }
 
-  Future<_Json> _request(String path, {_Json? body}) async {
-    final uri = base.resolve('/v1/$path');
+  Future<_Json> _request(
+    String path, {
+    _Json? body,
+    Map<String, String>? query,
+  }) async {
+    final uri = base.resolve('/v1/$path').replace(queryParameters: query);
     final session = _token;
     final headers = {
       if (session != null) 'authorization': 'Bearer $session',
@@ -58,6 +62,9 @@ class CommunityConnection extends ChangeNotifier {
       throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.');
     }
     if (reply.statusCode != 200) {
+      if (reply.statusCode == 403 && _consentRequired(reply)) {
+        throw const _CommunityError('자녀가 사용 기록 공유에 동의해야 볼 수 있어요.');
+      }
       throw _CommunityError(switch (reply.statusCode) {
         401 => '테스트 접속 코드를 확인해 주세요.',
         403 => '이 계정으로 현재 이용할 수 없어요.',
@@ -67,6 +74,41 @@ class CommunityConnection extends ChangeNotifier {
       });
     }
     return jsonDecode(utf8.decode(reply.bodyBytes)) as _Json;
+  }
+
+  bool _consentRequired(http.Response response) {
+    try {
+      return switch (jsonDecode(utf8.decode(response.bodyBytes))) {
+        {'error': {'code': 'CONSENT_REQUIRED'}} => true,
+        _ => false,
+      };
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> profile() => _request('me');
+
+  Future<Map<String, dynamic>> latestReport(String child) => _request(
+    'children/${Uri.encodeComponent(child)}/reports/latest',
+    query: const {'source': 'live'},
+  );
+
+  Future<Map<String, dynamic>> usage(String child, String from, String to) =>
+      _request(
+        'children/${Uri.encodeComponent(child)}/usage',
+        query: {'from': from, 'to': to, 'source': 'live'},
+      );
+
+  Future<Map<String, dynamic>> invite() async {
+    final me = await profile();
+    final family = me['family'] as _Json?;
+    final id =
+        family?['id'] ?? (await _request('families', body: {}))['familyId'];
+    return _request(
+      'families/${Uri.encodeComponent(id as String)}/invites',
+      body: {},
+    );
   }
 
   Future<void> signIn(String code) async {
@@ -116,6 +158,52 @@ class _ParentAccountState extends State<ParentAccount> {
     super.dispose();
   }
 
+  Future<void> inviteChild() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await widget.connection.invite();
+      if (!mounted || widget.connection.supportId == null) return;
+      final expiry = DateTime.parse(result['expiresAt'] as String).toLocal();
+      final time =
+          '${expiry.hour.toString().padLeft(2, '0')}:${expiry.minute.toString().padLeft(2, '0')}';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('자녀 연결 코드'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('자녀 기기에서 이 코드를 입력하세요. $time까지 사용할 수 있어요.'),
+              const SizedBox(height: 12),
+              SelectableText(result['code'] as String),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Clipboard.setData(
+                ClipboardData(text: result['code'] as String),
+              ),
+              child: const Text('코드 복사'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('닫기'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> connect() async {
     if (busy || code.text.trim().isEmpty) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -163,6 +251,16 @@ class _ParentAccountState extends State<ParentAccount> {
             child: Text(busy ? '연결 중…' : '로그인'),
           ),
         ] else ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: busy ? null : inviteChild,
+              icon: const Icon(Icons.link),
+              label: const Text('자녀 연결 코드 발급'),
+            ),
+          ),
+          if (error != null) Text(error!),
+          const SizedBox(height: 20),
           Text('지원용 계정 ID', style: lettering(19, weight: FontWeight.w700)),
           const SizedBox(height: 8),
           SelectableText(id),
@@ -221,7 +319,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
 
   void reload() {
     posts = widget.supportId != null && widget.visible
-        ? widget.connection._request('posts')
+        ? widget.connection._request('posts', query: const {'source': 'live'})
         : null;
   }
 
@@ -296,7 +394,10 @@ class _PostPage extends StatefulWidget {
 }
 
 class _PostPageState extends State<_PostPage> {
-  late Future<_Json> post = widget.connection._request(widget.path);
+  late Future<_Json> post = widget.connection._request(
+    widget.path,
+    query: const {'source': 'live'},
+  );
   Future<void> report(String path) async {
     final receipt = await showDialog<String>(
       context: context,
@@ -311,7 +412,10 @@ class _PostPageState extends State<_PostPage> {
   @override
   Widget build(BuildContext context) => CommunityPostPage(
     onRefresh: () => setState(() {
-      post = widget.connection._request(widget.path);
+      post = widget.connection._request(
+        widget.path,
+        query: const {'source': 'live'},
+      );
     }),
     content: FutureBuilder<_Json>(
       future: post,

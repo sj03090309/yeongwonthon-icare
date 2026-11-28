@@ -4,20 +4,18 @@ Android용 Flutter 부모 홈은 **B · 관심사 먼저** 구성으로 확정�
 
 ## 화면 동작
 
-- **홈**에서 관심사 카드를 누르면 바로 아래에 의미 설명, 관측한 이용시간, 오늘 건넬 질문, 함께할 활동이 펼쳐진다. 카드 제목을 다시 누르면 접힌다. ‘추천 근거 보기’로 같은 마인크래프트 카드를 열어서 읽을 수도 있다.
-- **분석**에서 날짜와 앱별 이용시간을 확인한다. 홈과 분석에서 ‘사용관리 · 오늘 2시간’ 요약 행을 제거했다.
-- **커뮤니티**에서 글을 누르면 독립된 전체 화면에 제목과 본문이 표시된다. 상단 뒤로가기나 Android 뒤로가기로 읽던 목록에 돌아온다. 로컬 예시 글과 API 게시글에 같은 상세 화면을 사용한다. [API 연결 방법](../admin_server/README.md)
+- **홈**은 로그인한 보호자의 가족을 조회하고 선택한 자녀의 최신 리포트에서 관심사, 관측 기간, 서버가 제안한 대화 질문을 읽는다. 관심사를 누르면 설명이 펼쳐진다.
+- **분석**은 기기 달력 기준 오늘을 포함한 최근 7일의 사용량을 날짜와 앱별로 표시한다. 홈과 분석은 같은 자녀 선택을 사용하며 탭에 돌아오거나 새로고침하면 가족과 기록을 다시 조회한다.
+- **커뮤니티**는 서버의 공개된 실사용 글과 댓글을 읽고 신고할 수 있다. 글을 누르면 독립된 상세 화면이 열리며 뒤로가기로 목록에 돌아온다.
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
 
-기본 실행에는 합성 데이터를 사용한다. 예시에서 마인크래프트 이용시간은 어제 60분, 오늘 90분이고, 오늘의 영상 앱 이용시간은 30분이다.
-
-스크롤이 끝에서 살짝 탄성을 내며 멈춘다. 시스템의 동작 줄이기를 켜면 앱의 관심사 카드 펼침, 탭 페이드, 글 본문 이동, 분석 시트 애니메이션과 탄성 스크롤을 끈다.
+로그인 전, 자녀 미연결, 동의 필요, 수신 기록 없음, 분석 대기, 조회 실패를 화면에서 구분한다. 서버가 이전 리포트를 반환하면 원래 갱신 시각을 함께 표시한다. 디자인 시안은 `--dart-define=ICARE_DESIGN_PREVIEW=true`로 별도 실행한다.
 
 ## 초기 디자인 비교 자료
 
 A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 세 시안이었다. 초기 시안과 하단 탭 시연은 아래에서 다시 볼 수 있다. [세 화면 비교](../demo/parent-home/comparison.png) · [탭 바 동작](../demo/parent-home/tab-bar.gif) · [오프라인 비교 HTML](../demo/parent-home/comparison.html)
 
-## 화면 설계에 참고한 레퍼런스
+## 디자인 시안에 사용한 레퍼런스
 
 | 적용 수준 | 레퍼런스 | 아이케어에 가져올 부분 |
 |---|---|---|
@@ -28,7 +26,7 @@ A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 �
 | 상세 탐색 후속 후보 | [Flutter Material Motion · Container transform](https://pub.dev/packages/animations#container-transform), [Animate UI · Accordion](https://animate-ui.com/docs/primitives/radix-ui/accordion) | 전체 화면으로 여는 커뮤니티 글에는 목록 행이 상세로 확장되는 전환이 어울린다. 긴 날짜별 기록은 핵심 근거를 먼저 보여준 뒤 추가로 펼칠 수 있다. |
 | 필터 후속 후보 | [DesignBookmark · Segmented control](https://designbookmark.com/motion#db-segmented-control) | 커뮤니티 목록에서 ‘전체 글 / 관심사 글’을 오갈 때 쓴다. 홈의 네 탭과 역할이 겹치지 않는다. |
 
-## 이어서 설계할 화면
+## 디자인에서 검토한 화면
 
 | 화면 | 첫 화면에 둘 내용 |
 |---|---|
@@ -38,11 +36,21 @@ A는 대화 질문, B는 관심사, C는 이용 기록을 먼저 보여주는 �
 
 ## 실행
 
-Flutter 3.50.1과 Dart 3.14.0에서 확인했다. Android 최소 버전은 Android 10(API 29)이다. 프로젝트가 사용하는 패키지 버전은 [pubspec.lock](pubspec.lock)에 있다. 이 폴더에서 실행한다.
+Flutter 3.50.1, Dart 3.14, Android 10(API 29) 이상을 사용한다. 저장소 루트에서 로컬 서버를 실행하면 맥의 브라우저와 Android 앱이 같은 Dart 게이트웨이를 거쳐 Go API에 접근한다. [서버 실행과 접속 코드 설정](../admin_server/README.md#부모-앱과-로컬-api)
+
+| 화면 | 보호자 세션으로 읽는 경로 | 표시하는 데이터 |
+|---|---|---|
+| 홈 | `GET /v1/me` → `GET /v1/children/{id}/reports/latest?source=live` | 연결된 자녀, 관심사·설명, 질문, 관측 기간과 리포트 상태 |
+| 분석 | `GET /v1/me` → `GET /v1/children/{id}/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&source=live` | `localDate`, 앱 키 또는 분류, `durationMs` |
+| 커뮤니티 | `GET /v1/posts?source=live` → `GET /v1/posts/{id}?source=live` | 게시글 목록, 원문과 공개 댓글 |
+
+맥에서는 [로컬 부모 앱](http://127.0.0.1:8811/app/)을 연다. Android 디버그 앱의 기본 주소는 `http://127.0.0.1:8811`이다. 아래 명령을 `app` 폴더에서 실행한다.
 
 ```sh
-flutter pub get
-flutter run -d chrome
+adb -s <기기-ID> reverse tcp:8811 tcp:8811
+flutter run -d <기기-ID>
 ```
 
-Android는 `flutter doctor -v`로 도구 설정을 확인하고 `flutter devices`에 표시된 기기 ID로 `flutter run -d <기기 ID>`를 실행한다. 정적 분석은 `flutter analyze`, 화면 검증은 `flutter test`, APK 빌드는 `flutter build apk --release`로 실행한다.
+다른 서버는 `--dart-define=ICARE_API_BASE_URL=https://...`로 지정한다. Android 릴리스에는 HTTPS 주소를 명시한다. 웹 기본 주소는 앱을 제공한 출처다. 별도 포트에서 `flutter run -d chrome`을 실행하면 그 포트가 앱의 출처이므로, 로컬 API 확인에는 위의 동일 출처 부모 앱을 사용한다.
+
+‘내 정보’에서 보호자 세션을 열고 ‘자녀 연결 코드 발급’을 누른다. 자녀 세션이 초대에 가입하고 사용량 공유에 동의한 뒤 `POST /v1/activity/batches`로 기록을 보내면 규칙 기반 리포트가 갱신된다. 단말 자격과 세션은 현재 실행 중인 닫힌 테스트 앱에만 보관한다. 자녀 앱의 자동 수집은 별도 작업이다. [가족·동의·사용량 계약](../server/README.md)

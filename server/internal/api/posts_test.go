@@ -37,3 +37,41 @@ func TestPostsAreSyntheticReadOnlyAndParentOnly(t *testing.T) {
 		t.Fatalf("write: %d", w.Code)
 	}
 }
+
+func TestParentPostsFilterSourceInListDetailAndComments(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, token := getSession(t, s, "parent")
+	_, err = s.db.Exec("INSERT INTO community_items(id,kind,parent_id,title,body,author_alias,source,created_at) VALUES ('notice','post',NULL,'공지','실제 공지','운영자','live',3),('sample-reply','comment','notice','','예시 댓글','시연','synthetic',4),('reply','comment','notice','','실제 댓글','운영자','live',5)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string, into any) {
+		t.Helper()
+		w := callJSON(t, s, http.MethodGet, path, token, nil)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list struct{ Posts []post }
+	read("/v1/posts?source=live", &list)
+	if len(list.Posts) != 1 || list.Posts[0].ID != "notice" {
+		t.Fatalf("live posts: %+v", list.Posts)
+	}
+	var item post
+	read("/v1/posts/notice?source=live", &item)
+	if len(item.Comments) != 1 || item.Comments[0] != "실제 댓글" || len(item.CommentItems) != 1 || item.CommentItems[0].ID != "reply" {
+		t.Fatalf("live detail: %+v", item)
+	}
+	for route, status := range map[string]int{"/v1/posts/demo-routine?source=live": 404, "/v1/posts?source=typo": 422, "/v1/posts/notice?source=typo": 422} {
+		if w := callJSON(t, s, http.MethodGet, route, token, nil); w.Code != status {
+			t.Errorf("%s: %d", route, w.Code)
+		}
+	}
+}

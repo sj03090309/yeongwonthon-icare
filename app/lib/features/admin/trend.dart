@@ -31,19 +31,35 @@ class _TrendState extends State<Trend> {
     final days = widget.series;
     final peak = days.fold<int>(
       0,
-      (n, d) => math.max(n, math.max(d['uploads'] as int, d['reports'] as int)),
+      (n, d) => math.max(
+        n,
+        math.max(
+          d['errors'] as int,
+          math.max(d['uploads'] as int, d['reports'] as int),
+        ),
+      ),
     );
     if (peak == 0) {
       return const SizedBox(
         height: 130,
-        child: Center(child: MessageBox('선택한 기간에 관측된 성공 기록이 없습니다.')),
+        child: Center(child: MessageBox('선택한 기간에 수신·완료·오류 기록이 없습니다.')),
       );
     }
-    final high = math.max(4, ((peak / 4).ceil() / 5).ceil() * 5) * 4;
+    final rough = peak / 4;
+    final magnitude = math
+        .pow(10, (math.log(rough) / math.ln10).floor())
+        .toDouble();
+    final tick = [
+      1,
+      2,
+      5,
+      10,
+    ].firstWhere((n) => n * magnitude >= rough, orElse: () => 10);
+    final high = math.max(1, (tick * magnitude).ceil()) * 4;
     final current = selected?.clamp(0, days.length - 1);
     final readDay = days[current ?? days.length - 1];
     final reading =
-        '${dayText(readDay['day'])}   ·   수신 ${readDay['uploads']}건   ·   완료 ${readDay['reports']}건';
+        '${dayText(readDay['day'])}   ·   수신 ${readDay['uploads']}건   ·   완료 ${readDay['reports']}건   ·   오류 ${readDay['errors']}건';
     void step(int direction) => choose(
       ((current ?? days.length - 1) + direction).clamp(0, days.length - 1),
     );
@@ -71,7 +87,7 @@ class _TrendState extends State<Trend> {
       child: Semantics(
         container: true,
         slider: true,
-        label: '기간별 통계 수신과 리포트 완료',
+        label: '날짜별 통계 수신, 리포트 완료와 오류',
         value: reading,
         onIncrease: () => step(1),
         onDecrease: () => step(-1),
@@ -115,9 +131,16 @@ class _TrendState extends State<Trend> {
                 );
               },
             ),
-            Text(
-              reading,
-              style: font(11, c: accent, w: FontWeight.w600),
+            Row(
+              children: [
+                Container(width: 7, height: 7, color: critical),
+                const SizedBox(width: 5),
+                Text('오류', style: font(11, c: muted)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(reading, style: font(11, w: FontWeight.w600)),
+                ),
+              ],
             ),
           ],
         ),
@@ -162,7 +185,7 @@ class _DayBars extends CustomPainter {
       canvas.drawLine(Offset(left, y), Offset(size.width - right, y), grid);
       label(canvas, '${high * level ~/ 4}', 0, y - 6);
     }
-    final barWidth = math.min(12.0, step * .29),
+    final barWidth = math.min(10.0, step * .21),
         gap = math.min(3.0, step * .09);
     final stride = math.max(
       1,
@@ -180,8 +203,9 @@ class _DayBars extends CustomPainter {
         );
       }
       for (final entry in [
-        ('uploads', accent, center - gap / 2 - barWidth),
-        ('reports', chartSecondary, center + gap / 2),
+        ('uploads', accent, center - 1.5 * barWidth - gap),
+        ('reports', chartSecondary, center - .5 * barWidth),
+        ('errors', critical, center + .5 * barWidth + gap),
       ]) {
         final h = (days[i][entry.$1] as int) * height / high;
         if (h <= 0) continue;

@@ -17,7 +17,11 @@ if [ "$mode" = "--live" ]; then : "${ICARE_ADMIN_USER:?운영자 계정을 지�
 internal_port="${ICARE_ANDROID_PORT:-18081}"
 export ICARE_ANDROID_URL="http://127.0.0.1:$internal_port"
 mkdir -p "$root/build" "$(dirname "$ICARE_DB_PATH")"
-(cd "$root/app" && "$flutter_bin" pub get && "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --target=lib/main_admin.dart --output="$root/build/admin-web")
+(cd "$root/app"
+  "$flutter_bin" pub get
+  "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --target=lib/main_admin.dart --output="$root/build/admin-web"
+  "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --base-href=/app/ --target=lib/main.dart --output="$root/build/admin-web/app"
+)
 cp "$root/tool/admin_web/index.html" "$root/tool/admin_web/favicon.png" "$root/build/admin-web/"
 (cd "$root/admin_server" && "$dart_bin" pub get)
 (cd "$root/server" && "$go_bin" build -o "$root/build/icare-android-api" ./cmd/server)
