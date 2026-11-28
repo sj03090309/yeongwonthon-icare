@@ -1,0 +1,110 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icare_home/platform/activity_batch.dart';
+
+void main() {
+  test('unknown applications are aggregated without identifiers and retries are stable', () {
+    final builder = UsageBatchBuilder(
+      publicApps: {'org.example.game': const PublicApp('공개 게임', 'game')},
+    );
+    final rows = [
+      {
+        'localDate': '2026-11-28',
+        'appId': 'org.example.game',
+        'durationMs': 60000,
+        'sessionCount': 1,
+      },
+      {
+        'localDate': '2026-11-28',
+        'appId': 'private.sensitive.one',
+        'durationMs': 120000,
+        'sessionCount': 1,
+      },
+      {
+        'localDate': '2026-11-28',
+        'appId': 'private.sensitive.two',
+        'durationMs': 180000,
+        'sessionCount': 2,
+      },
+    ];
+    Map<String, dynamic> build(List<Map<String, Object>> values) =>
+        builder.build(
+          deviceId: 'device',
+          consentVersion: 'v1',
+          source: 'live',
+          fromUtc: DateTime.utc(2026, 11, 28),
+          toUtc: DateTime.utc(2026, 11, 29),
+          timeZone: 'UTC',
+          rows: values,
+        );
+    final batch = build(rows);
+    final reversed = build(rows.reversed.toList());
+    expect(batch, reversed);
+    final encoded = jsonEncode(batch);
+    expect(encoded, isNot(contains('private.sensitive')));
+    final usage = (batch['usage'] as List).cast<Map<String, dynamic>>();
+    expect(usage, hasLength(2));
+    expect(
+      usage.singleWhere((row) => row['category'] == 'other')['durationMs'],
+      300000,
+    );
+    expect(
+      usage
+          .singleWhere((row) => row['category'] == 'other')
+          .containsKey('appKey'),
+      false,
+    );
+    expect(
+      usage.singleWhere((row) => row['category'] == 'game')['appKey'],
+      '공개 게임',
+    );
+  });
+
+  test('invalid duration and excessive intervals are rejected', () {
+    final builder = UsageBatchBuilder(publicApps: {});
+    expect(
+      () => builder.build(
+        deviceId: 'd',
+        consentVersion: 'v1',
+        source: 'live',
+        fromUtc: DateTime.utc(2026, 1, 1),
+        toUtc: DateTime.utc(2026, 1, 2),
+        timeZone: 'UTC',
+        rows: [
+          {'localDate': '2026-01-01', 'appId': 'x', 'durationMs': -1},
+        ],
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => builder.build(
+        deviceId: 'd',
+        consentVersion: 'v1',
+        source: 'live',
+        fromUtc: DateTime.utc(2026, 1, 1),
+        toUtc: DateTime.utc(2026, 1, 9),
+        timeZone: 'UTC',
+        rows: [],
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('rejects duplicate app snapshots instead of double counting them', () {
+    final builder = UsageBatchBuilder(publicApps: {});
+    final row = {'localDate': '2026-01-01', 'appId': 'one', 'durationMs': 1000};
+    expect(
+      () => builder.build(
+        deviceId: 'd',
+        consentVersion: 'v1',
+        source: 'live',
+        fromUtc: DateTime.utc(2026, 1, 1),
+        toUtc: DateTime.utc(2026, 1, 2),
+        timeZone: 'UTC',
+        rows: [row, row],
+      ),
+      throwsFormatException,
+    );
+  });
+}
