@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'community_connection.dart';
 import 'design.dart';
 import 'home_designs.dart' show ConversationCard;
+import 'usage_calendar.dart';
+import 'usage_day.dart';
 
 typedef _Json = Map<String, dynamic>;
 
@@ -443,75 +445,69 @@ class _Usage extends StatelessWidget {
   const _Usage(this.data, {required this.from, required this.to});
   final _Json data;
   final String from, to;
-  String duration(int ms) {
-    final seconds = ms ~/ 1000, minutes = seconds ~/ 60;
-    if (ms > 0 && seconds == 0) return '1초 미만';
-    if (minutes == 0) return '$seconds초';
-    if (minutes < 60) {
-      return seconds % 60 == 0 ? '$minutes분' : '$minutes분 ${seconds % 60}초';
-    }
-    return '${minutes ~/ 60}시간 ${minutes % 60}분';
-  }
 
   @override
   Widget build(BuildContext context) {
-    final byDay = <String, List<_Json>>{};
+    final first = DateTime.parse(from);
+    final last = DateTime.parse(to);
+    final byDay = <DateTime, List<({String name, int? durationMs})>>{};
     for (final item in (data['usage'] as List).cast<_Json>()) {
-      (byDay[item['localDate'] as String] ??= []).add(item);
+      final date = DateTime.tryParse(item['localDate'] as String? ?? '');
+      if (date == null || date.isBefore(first) || date.isAfter(last)) continue;
+      final app = item['appKey'] as String?;
+      (byDay[date] ??= []).add((
+        name: app?.isNotEmpty == true ? app! : item['category'] as String,
+        durationMs: item['durationMs'] as int?,
+      ));
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('최근 7일 이용 기록', style: lettering(20, weight: FontWeight.w800)),
-        Text('$from ~ $to', style: lettering(13, color: Palette.muted)),
-        const SizedBox(height: 12),
-        if (byDay.isEmpty) Text('이 기간에 수신한 이용 기록이 없어요.', style: lettering(16)),
-        for (final day in (byDay.keys.toList()..sort((a, b) => b.compareTo(a))))
-          Card(
-            color: Palette.white,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    day,
-                    style: lettering(
-                      14,
-                      color: Palette.muted,
-                      weight: FontWeight.w700,
-                    ),
-                  ),
-                  for (final item in byDay[day]!)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              (item['appKey'] as String?)?.isNotEmpty == true
-                                  ? item['appKey'] as String
-                                  : item['category'] as String,
-                              style: lettering(16),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item['durationMs'] == null
-                                ? '시간 미확인'
-                                : duration(item['durationMs'] as int),
-                            style: lettering(16, weight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+    final days = [
+      for (final day in byDay.entries) UsageDay(day.key, day.value),
+    ];
+    final total = totalUsageMs(days.map((day) => day.totalMs));
+    return Material(
+      color: Palette.blue,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => UsageCalendarPage(
+              days: days,
+              from: first,
+              through: last,
+              sourceLabel: '실사용 기록',
             ),
           ),
-      ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '최근 7일 이용 기록',
+                      style: lettering(20, weight: FontWeight.w800),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 21),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text('$from ~ $to', style: lettering(13, color: Palette.muted)),
+              const SizedBox(height: 11),
+              Text(
+                days.isEmpty
+                    ? '이 기간에 수신한 이용 기록이 없어요.'
+                    : '기록 ${days.length}일 · ${formatUsageDuration(total)}',
+                style: lettering(16, weight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
