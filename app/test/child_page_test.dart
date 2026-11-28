@@ -158,13 +158,18 @@ void main() {
   });
 
   testWidgets(
-    'Android records are normalized and revocation cancels an in-flight upload',
+    'Android bounds and normalizes usage before revocation cancels the upload',
     (tester) async {
       const channel = MethodChannel('icare/device/v1');
       final calls = <String>[];
       final sending = Completer<Map<String, dynamic>>();
+      final dayStart = DateTime.utc(2026, 11, 28).millisecondsSinceEpoch;
+      final deviceEnd = DateTime.utc(2026, 11, 28, 12).millisecondsSinceEpoch;
+      var serverTime = dayStart - 60000;
+      int? queriedEnd;
       String? scope;
       var uploaded = false, consent = true;
+      var retryCount = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call.method);
@@ -176,19 +181,7 @@ void main() {
                   'status': 'ok',
                   'timeZone': 'UTC',
                   'periods': [
-                    {
-                      'fromUtcMs': DateTime.utc(
-                        2026,
-                        11,
-                        28,
-                      ).millisecondsSinceEpoch,
-                      'toUtcMs': DateTime.utc(
-                        2026,
-                        11,
-                        28,
-                        12,
-                      ).millisecondsSinceEpoch,
-                    },
+                    {'fromUtcMs': dayStart, 'toUtcMs': deviceEnd},
                   ],
                 };
               case 'prepareActivityUpload':
@@ -197,6 +190,12 @@ void main() {
                 return {'epoch': 'version'};
               case 'queryDailyUsage':
                 final to = call.arguments['toUtcMs'] as int;
+                expect(call.arguments['fromUtcMs'], dayStart);
+                expect(
+                  to,
+                  allOf(greaterThanOrEqualTo(serverTime), lessThan(deviceEnd)),
+                );
+                queriedEnd = to;
                 return {
                   'status': 'ok',
                   'quality': 'partial',
@@ -217,11 +216,19 @@ void main() {
                 expect(call.arguments['token'], 'saved');
                 expect(call.arguments['origin'], 'https://example.test');
                 final payload = call.arguments['payload'] as String?;
-                if (payload == null) return {'uploadedCount': 0};
+                if (payload == null) {
+                  retryCount++;
+                  return {'uploadedCount': 0};
+                }
                 expect(payload, isNot(contains('private.example.package')));
                 final batch = jsonDecode(payload) as Map;
                 expect(batch['source'], 'live');
                 expect((batch['usage'] as List).single['category'], 'other');
+                expect(
+                  DateTime.parse(batch['period']['to'] as String)
+                      .millisecondsSinceEpoch,
+                  queriedEnd,
+                );
                 uploaded = true;
                 return sending.future;
               case 'withdrawActivityConsent':
@@ -253,6 +260,7 @@ void main() {
               'role': 'child',
               'family': {'id': 'family'},
               'scopes': consent ? ['usage'] : [],
+              'serverTimeUtcMs': serverTime,
             }),
             200,
           );
@@ -268,6 +276,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('이용 기록 보내기'));
+      await tester.pumpAndSettle();
+      expect(find.text('기기 시간과 날짜를 확인한 뒤 다시 시도하세요.'), findsOneWidget);
+      expect(calls, isNot(contains('queryDailyUsage')));
+      expect(retryCount, 1);
+      expect(uploaded, false);
+      serverTime = deviceEnd - 60000;
       await tester.tap(find.text('이용 기록 보내기'));
       await tester.pumpAndSettle();
       expect(uploaded, true);

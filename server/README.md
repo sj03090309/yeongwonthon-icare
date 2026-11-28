@@ -99,7 +99,7 @@ Codex는 서비스가 정의한 고정 주제 목록으로 한국어 질문을 �
 | `POST /v1/families` | 부모의 가족 생성 |
 | `POST /v1/families/{familyID}/invites` | 10분간 유효한 일회용 초대 발급 |
 | `POST /v1/families/join` | 자녀가 `code`, `consentVersion`, `scopes`로 가입 |
-| `GET /v1/me` | 현재 역할, 가족, 부모에게 연결된 자녀 ID, 동의 및 기능 요약 조회 |
+| `GET /v1/me` | 현재 역할, 가족, 부모에게 연결된 자녀 ID, 동의 및 기능 요약 조회. `serverTimeUtcMs`는 응답 시점의 서버 UTC Unix 타임스탬프(밀리초) |
 | `PUT /v1/me/consent` | 자녀의 `version`, `scopes`, `enabled` 변경 |
 | `POST /v1/activity/batches` | 자녀 사용량 스냅샷 업로드 및 리포트 갱신 예약 |
 | `GET /v1/children/{childID}/usage` | `from`, `to`, `source`로 날짜별 사용량 조회 |
@@ -123,7 +123,9 @@ Codex는 서비스가 정의한 고정 주제 목록으로 한국어 질문을 �
 `usage`를 포함합니다. `period`는 시간대가 포함된 RFC 3339 `from`·`to`와
 IANA `timeZone`을 사용합니다. 사용량 행의 `localDate`는 해당 시간대의
 `YYYY-MM-DD` 날짜이며, 수집 기간은 시작 시각을 포함하고 종료 시각을
-포함하지 않습니다. `durationMs`와 선택적인 `nightDurationMs`는
+포함하지 않습니다. Android 앱은 `serverTimeUtcMs`를 사용해 서버와 기기의
+시계 차이를 보정합니다. 서버는 미래에 끝나는 수집 기간을 거부합니다.
+`durationMs`와 선택적인 `nightDurationMs`는
 밀리초입니다. `sessionCount`는 관측할 수 없으면 `null`로 보냅니다.
 `timeBands`를 보낼 때는 `morning`, `afternoon`, `evening`, `night` 키만
 사용하며, 값의 합은 `durationMs`와 같아야 합니다. 값이 0인 시간대는 생략할 수 있습니다.
