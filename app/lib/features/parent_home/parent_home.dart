@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show kDebugMode, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -16,8 +18,9 @@ import 'usage_calendar.dart';
 import 'usage_day.dart';
 
 class ParentHome extends StatefulWidget {
-  const ParentHome({super.key, this.designPreview = false});
+  const ParentHome({super.key, this.designPreview = false, this.connection});
   final bool designPreview;
+  final CommunityConnection? connection;
   @override
   State<ParentHome> createState() => _ParentHomeState();
 }
@@ -43,9 +46,19 @@ class _ParentHomeState extends State<ParentHome>
   @override
   void initState() {
     super.initState();
-    community = widget.designPreview || apiBase.isEmpty
-        ? null
-        : (CommunityConnection(apiBase)..addListener(accountChanged));
+    community =
+        widget.connection ??
+        (widget.designPreview || apiBase.isEmpty
+            ? null
+            : CommunityConnection(
+                apiBase,
+                sessionStore:
+                    !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                    ? SecureSessionStore('$apiBase#parent')
+                    : null,
+              ));
+    community?.addListener(accountChanged);
+    if (community != null) unawaited(community!.restore());
   }
 
   void accountChanged() => setState(() {

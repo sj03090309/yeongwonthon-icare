@@ -31,6 +31,21 @@ class FailingSessionStore implements SessionStore {
 }
 
 void main() {
+  test('rejects a child session when restoring a parent account', () async {
+    final storage = MemorySessionStore()
+      ..value = jsonEncode({'token': 'child-token'});
+    final connection = CommunityConnection(
+      'https://example.test',
+      sessionStore: storage,
+      client: MockClient(
+        (_) async =>
+            http.Response(jsonEncode({'id': 'child', 'role': 'child'}), 200),
+      ),
+    );
+    addTearDown(connection.dispose);
+    await connection.restore();
+    expect(connection.supportId, isNull);
+  });
   test(
     'failed session storage does not leave a partially signed-in account',
     () async {
