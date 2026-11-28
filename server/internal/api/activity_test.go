@@ -128,6 +128,57 @@ func TestOlderBatchCannotOverwriteNewerSnapshot(t *testing.T) {
 	}
 }
 
+func TestPartialBatchCannotOverwriteCompleteDay(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
+	batch := func(id, quality string, start, end time.Time, duration int) map[string]any {
+		return map[string]any{"batchId": id, "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": start.Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": duration, "quality": quality}}}
+	}
+	for _, b := range []map[string]any{
+		batch("complete", "complete", day, day.AddDate(0, 0, 1), 2000),
+		batch("partial", "partial", day.Add(time.Hour), day.AddDate(0, 0, 2), 1000),
+	} {
+		if w := postJSON(t, s, "/v1/activity/batches", child, b); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+	}
+	date := day.Format("2006-01-02")
+	w := callJSON(t, s, http.MethodGet, fmt.Sprintf("/v1/children/%s/usage?from=%s&to=%s&source=synthetic", childID, date, date), parent, nil)
+	var response struct {
+		Usage []usageRow `json:"usage"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 || len(response.Usage) != 1 || response.Usage[0].Quality != "complete" || *response.Usage[0].DurationMs != 2000 {
+		t.Fatalf("complete snapshot lost: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+func TestPartialQualitySurvivesUploadAndRead(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	b := map[string]any{"batchId": "partial-quality", "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Format(time.RFC3339), "to": day.Add(time.Hour).Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": 1000, "quality": "partial"}}}
+	if w := postJSON(t, s, "/v1/activity/batches", child, b); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	date := day.Format("2006-01-02")
+	w := callJSON(t, s, http.MethodGet, fmt.Sprintf("/v1/children/%s/usage?from=%s&to=%s&source=synthetic", childID, date, date), parent, nil)
+	var response struct {
+		Usage []usageRow `json:"usage"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 || len(response.Usage) != 1 || response.Usage[0].Quality != "partial" {
+		t.Fatalf("partial quality lost: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
 func TestHistoricalUploadKeepsMostRecentReportPeriod(t *testing.T) {
 	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
 	if err != nil {

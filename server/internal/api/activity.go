@@ -275,7 +275,7 @@ func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 500, "INTERNAL_ERROR")
 				return
 			}
-			if end.UnixNano() < previous.ObservedUntil {
+			if end.UnixNano() < previous.ObservedUntil || (previous.FullDay && previous.Quality == "complete" && (!fullDay || row.Quality != "complete")) {
 				ignoredOlder = true
 				continue
 			}
