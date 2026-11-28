@@ -761,6 +761,7 @@ class _CommunityStatus extends StatelessWidget {
 class _ConnectedCommunityState extends State<ConnectedCommunity> {
   final _load = _CommunityLoad();
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   bool _showSearch = false;
 
   bool get _activeAccount =>
@@ -779,17 +780,21 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     if (old.connection != widget.connection ||
         old.supportId != widget.supportId) {
       _load.reset();
+      _searchFocus.unfocus();
       _search.clear();
       _showSearch = false;
       unawaited(_reload());
     } else if (!old.visible && widget.visible) {
       unawaited(_reload());
+    } else if (old.visible && !widget.visible) {
+      _searchFocus.unfocus();
     }
   }
 
   @override
   void dispose() {
     _load.reset();
+    _searchFocus.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -814,7 +819,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     final connection = widget.connection;
     final account = widget.supportId;
     if (account == null || connection.supportId != account) return;
-    FocusScope.of(context).unfocus();
+    _searchFocus.unfocus();
     final id = Uri.encodeComponent(post['id'] as String);
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -833,10 +838,17 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     }
   }
 
-  void _toggleSearch() => setState(() {
-    _showSearch = !_showSearch;
-    if (!_showSearch) _search.clear();
-  });
+  void _toggleSearch() {
+    setState(() {
+      _showSearch = !_showSearch;
+      if (!_showSearch) _search.clear();
+    });
+    if (_showSearch) {
+      _searchFocus.requestFocus();
+    } else {
+      _searchFocus.unfocus();
+    }
+  }
 
   bool _matches(_Json post, List<String> words) {
     final text = [
@@ -851,7 +863,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     padding: const EdgeInsets.only(top: 10, bottom: 8),
     child: TextField(
       controller: _search,
-      autofocus: true,
+      focusNode: _searchFocus,
       textInputAction: TextInputAction.search,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
@@ -963,6 +975,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Semantics(
+                    container: true,
                     liveRegion: searching,
                     child: Text(
                       searching

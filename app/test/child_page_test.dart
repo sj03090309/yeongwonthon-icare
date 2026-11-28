@@ -174,6 +174,7 @@ void main() {
       int? queriedEnd;
       String? scope;
       var uploaded = false, consent = true;
+      var confirmUpload = false;
       var permission = false, automaticSharing = false;
       var retryCount = 0;
       final messenger =
@@ -284,7 +285,7 @@ void main() {
                 );
 
                 uploaded = true;
-                return sending.future;
+                return confirmUpload ? {'uploadedCount': 1} : sending.future;
               case 'withdrawActivityConsent':
                 if (scope == null) return {'status': 'NO_PENDING'};
                 expect(call.arguments['scope'], scope);
@@ -352,10 +353,28 @@ void main() {
       expect(retryCount, 1);
       expect(uploaded, false);
       serverTime = deviceEnd - 60000;
+      confirmUpload = true;
       await tester.tap(find.text('지금 기록 보내기'));
       await tester.pumpAndSettle();
+      expect(find.text('이용 기록을 보냈어요.'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      expect(find.text('최근 직접 보낸 시각'), findsOneWidget);
+
+      confirmUpload = false;
+      uploaded = false;
+      await tester.tap(find.text('지금 기록 보내기'));
+      await tester.pump(const Duration(milliseconds: 200));
       expect(uploaded, true);
       expect(find.text('기록 보내는 중…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('기록 보내는 중…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.ensureVisible(find.text('수집 동의 철회'));
       await tester.tap(find.text('수집 동의 철회'));
       await tester.pumpAndSettle();
@@ -367,6 +386,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('이용 기록 공유가 꺼졌어요'), findsOneWidget);
       expect(find.text('이용 기록을 보냈어요.'), findsNothing);
+      expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
     },
   );
 }

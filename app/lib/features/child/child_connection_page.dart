@@ -100,7 +100,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Map<String, dynamic> capabilities = {};
   bool sending = false;
   int uploadGeneration = 0;
-  String? uploadMessage;
+  ({String message, bool confirmed})? _uploadResult;
   String? revocationKey;
   bool withdrawalPending = false;
   ({bool enabled, int pendingBatches})? _collectionStatus;
@@ -215,7 +215,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Future<void> _changeConsent(bool enabled) async {
     uploadGeneration++;
     sending = false;
-    uploadMessage = null;
+    _uploadResult = null;
     _lastManualSend = null;
     if (bridge.isAndroid && !enabled) {
       await _sendWithdrawal(begin: true);
@@ -240,11 +240,17 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     try {
       final response = await bridge.openUsageAccessSettings();
       if (mounted && response['opened'] != true) {
-        setState(() => uploadMessage = '설정을 열 수 없어요. 기기 설정에서 사용정보 접근을 허용하세요.');
+        setState(
+          () => _setUploadResult('설정을 열 수 없어요. 기기 설정에서 사용정보 접근을 허용하세요.'),
+        );
       }
     } on PlatformException {
-      if (mounted) setState(() => uploadMessage = '기기의 사용정보 접근 설정을 열 수 없어요.');
+      if (mounted) setState(() => _setUploadResult('기기의 사용정보 접근 설정을 열 수 없어요.'));
     }
+  }
+
+  void _setUploadResult(String message, {bool confirmed = false}) {
+    _uploadResult = (message: message, confirmed: confirmed);
   }
 
   Future<void> _sendUsage() async {
@@ -261,7 +267,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     bool current() => mounted && generation == uploadGeneration;
     setState(() {
       sending = true;
-      uploadMessage = null;
+      _uploadResult = null;
     });
     try {
       final me = await widget.connection.profile();
@@ -309,16 +315,20 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         },
       );
       if (current()) {
-        if (sent > 0 || retried > 0) _lastManualSend = DateTime.now();
-        uploadMessage = sent > 0
-            ? '이용 기록을 보냈어요.'
-            : retried > 0
-            ? '전송을 기다리던 이용 기록을 보냈어요.'
-            : '보낼 수 있는 이용 기록이 아직 없어요.';
+        final confirmed = sent > 0 || retried > 0;
+        if (confirmed) _lastManualSend = DateTime.now();
+        _setUploadResult(
+          sent > 0
+              ? '이용 기록을 보냈어요.'
+              : retried > 0
+              ? '전송을 기다리던 이용 기록을 보냈어요.'
+              : '보낼 수 있는 이용 기록이 아직 없어요.',
+          confirmed: confirmed,
+        );
       }
     } on PlatformException catch (e) {
       if (current()) {
-        uploadMessage = switch (e.code) {
+        _setUploadResult(switch (e.code) {
           'CLOCK_MISMATCH' => '\uAE30\uAE30 \uC2DC\uAC04\uACFC \uB0A0\uC9DC\uB97C \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.',
           'PERMISSION_REQUIRED' ||
           'PERMISSION_REVOKED' => '사용정보 접근을 허용한 뒤 다시 시도하세요.',
@@ -330,14 +340,14 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             '서버가 일부 이용 기록을 받지 못했어요. 기기 시간과 날짜를 확인한 뒤 다시 시도하세요.',
           'UPLOAD_CANCELLED' => '전송이 중단되었어요.',
           _ => '이용 기록을 보내지 못했어요. 다시 시도하세요.',
-        };
+        });
         if (e.code == 'WITHDRAWAL_PENDING') withdrawalPending = true;
         if (e.code == 'PERMISSION_REQUIRED' || e.code == 'PERMISSION_REVOKED') {
           await _refreshCapabilities();
         }
       }
     } catch (_) {
-      if (current()) uploadMessage = '이용 기록을 보내지 못했어요. 다시 시도하세요.';
+      if (current()) _setUploadResult('이용 기록을 보내지 못했어요. 다시 시도하세요.');
     } finally {
       if (current()) {
         setState(() => sending = false);
@@ -454,7 +464,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       busy ? null : _openUsageSettings,
     ),
     _ChildStage.ready || _ChildStage.sharing => _actionButton(
-      sending ? '기록 보내는 중…' : '지금 기록 보내기',
+      '지금 기록 보내기',
       busy || sending ? null : _sendUsage,
       secondary: stage == _ChildStage.sharing,
     ),
@@ -589,7 +599,8 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     final stage = _stage;
     final canGoBack = Navigator.canPop(context);
     final action = _stageAction(stage);
-    final statusMessage = error ?? uploadMessage;
+    final statusMessage =
+        error ?? (sending ? '기록 보내는 중…' : _uploadResult?.message);
     return Scaffold(
       backgroundColor: Palette.paper,
       appBar: canGoBack
@@ -616,22 +627,13 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             ),
             const SizedBox(height: 16),
             _ChildOverview(stage: stage, action: action),
-            if (statusMessage != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    statusMessage,
-                    style: lettering(
-                      14,
-                      color: error == null
-                          ? Palette.muted
-                          : Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              ),
+            _ChildUploadFeedback(
+              message: statusMessage,
+              pending: error == null && sending,
+              confirmed:
+                  error == null && !sending && _uploadResult?.confirmed == true,
+              failure: error != null,
+            ),
             if (stage != _ChildStage.restoring) ...[
               const SizedBox(height: 20),
               if (stage == _ChildStage.signedOut) ...[
@@ -647,6 +649,90 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ChildUploadFeedback extends StatelessWidget {
+  const _ChildUploadFeedback({
+    required this.message,
+    required this.pending,
+    required this.confirmed,
+    required this.failure,
+  });
+
+  final String? message;
+  final bool pending, confirmed, failure;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = message;
+    if (label == null) return const SizedBox.shrink();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final indicator = pending
+        ? reduceMotion
+              ? const Icon(
+                  Icons.schedule_rounded,
+                  size: 18,
+                  color: Palette.forest,
+                )
+              : const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Palette.forest,
+                  ),
+                )
+        : confirmed
+        ? const Icon(
+            Icons.check_circle_rounded,
+            size: 18,
+            color: Palette.forest,
+          )
+        : null;
+    final feedback = Row(
+      key: ValueKey((label, pending, confirmed, failure)),
+      children: [
+        if (indicator != null) ...[
+          ExcludeSemantics(child: indicator),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(
+            label,
+            style: lettering(
+              14,
+              color: failure
+                  ? Theme.of(context).colorScheme.error
+                  : confirmed
+                  ? Palette.forest
+                  : Palette.muted,
+            ),
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+      child: Semantics(
+        liveRegion: true,
+        child: reduceMotion
+            ? feedback
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                reverseDuration: const Duration(milliseconds: 100),
+                switchInCurve: Curves.easeOutCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: AlignmentDirectional.topStart,
+                  children: [
+                    for (final child in previous)
+                      ExcludeSemantics(child: child),
+                    ?current,
+                  ],
+                ),
+                child: feedback,
+              ),
       ),
     );
   }

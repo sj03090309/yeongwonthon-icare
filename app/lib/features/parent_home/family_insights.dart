@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'community_connection.dart';
 import 'design.dart';
+import 'goal_duration_picker.dart';
 import 'home_designs.dart' show ConversationCard;
 import 'usage_calendar.dart';
 import 'usage_day.dart';
@@ -307,7 +308,8 @@ class _GoalDialog extends StatefulWidget {
 }
 
 class _GoalDialogState extends State<_GoalDialog> {
-  final minutes = TextEditingController();
+  int initialMinutes = 0;
+  int? selectedMinutes;
   bool busy = true;
   bool loaded = false;
   String? message;
@@ -332,8 +334,12 @@ class _GoalDialogState extends State<_GoalDialog> {
       final total = goals.where((goal) => goal['appKey'] == null);
       if (!mounted) return;
       if (total.isNotEmpty) {
-        minutes.text = '${(total.first['dailyLimitMs'] as num) ~/ 60000}';
+        initialMinutes = ((total.first['dailyLimitMs'] as num) ~/ 60000).clamp(
+          0,
+          1440,
+        );
       }
+      selectedMinutes = initialMinutes;
       loaded = true;
     } catch (error) {
       if (mounted) message = error.toString();
@@ -343,11 +349,8 @@ class _GoalDialogState extends State<_GoalDialog> {
   }
 
   Future<void> save() async {
-    final value = int.tryParse(minutes.text);
-    if (value == null || value < 0 || value > 1440) {
-      setState(() => message = '0분부터 1440분까지 입력해 주세요.');
-      return;
-    }
+    final value = selectedMinutes;
+    if (!loaded || busy || value == null) return;
     setState(() {
       busy = true;
       message = null;
@@ -360,12 +363,6 @@ class _GoalDialogState extends State<_GoalDialog> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
-  }
-
-  @override
-  void dispose() {
-    minutes.dispose();
-    super.dispose();
   }
 
   @override
@@ -395,17 +392,30 @@ class _GoalDialogState extends State<_GoalDialog> {
             style: lettering(15, color: Palette.muted),
           ),
           const SizedBox(height: 18),
-          TextField(
-            controller: minutes,
-            enabled: !busy && loaded,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: '하루 목표 (분)',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-              ),
+          if (loaded) ...[
+            GoalDurationPicker(
+              initialMinutes: initialMinutes,
+              enabled: !busy,
+              onSelection: (value) {
+                if (busy || value == selectedMinutes) return;
+                setState(() {
+                  selectedMinutes = value;
+                  message = null;
+                });
+              },
             ),
-          ),
+            const SizedBox(height: 8),
+            Text(
+              switch (selectedMinutes) {
+                final value? =>
+                  '선택한 목표 · ${formatUsageDuration(value * 60000)}',
+                null => '시간 고르는 중',
+              },
+              textAlign: TextAlign.center,
+              style: lettering(14, color: Palette.muted),
+            ),
+          ] else if (busy)
+            const Center(child: CircularProgressIndicator()),
           if (message case final feedback?)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -418,7 +428,7 @@ class _GoalDialogState extends State<_GoalDialog> {
             ),
           const SizedBox(height: 18),
           FilledButton(
-            onPressed: busy || !loaded ? null : save,
+            onPressed: busy || selectedMinutes == null ? null : save,
             child: const Text('목표 저장'),
           ),
           TextButton(
