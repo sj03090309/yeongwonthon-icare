@@ -1,14 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-enum HomeDesign {
-  conversation('A', '대화 먼저'),
-  interests('B', '관심사 먼저'),
-  records('C', '기록 먼저');
-
-  const HomeDesign(this.code, this.label);
-  final String code;
-  final String label;
-}
+const parentFontFamily = 'Pretendard';
 
 abstract final class Palette {
   static const paper = Color(0xFFF4F8F5);
@@ -18,7 +10,6 @@ abstract final class Palette {
   static const brand = Color(0xFF467B65);
   static const forest = Color(0xFF244D3C);
   static const mint = Color(0xFFDCEFE2);
-  static const butter = Color(0xFFFFF0C7);
   static const blue = Color(0xFFE3EEF7);
   static const line = Color(0xFFD4DFD7);
 }
@@ -63,15 +54,6 @@ enum Topic {
 
 const refreshedAt = '18:40 기준';
 const baseline = '평소와 비교할 기록을 모으고 있어요.';
-int get todayMinutes => Topic.values.fold(0, (sum, t) => sum + t.today);
-
-String durationText(int minutes) {
-  final hours = minutes ~/ 60;
-  final rest = minutes % 60;
-  if (hours == 0) return '$rest분';
-  return rest == 0 ? '$hours시간' : '$hours시간 $rest분';
-}
-
 TextStyle lettering(
   double size, {
   FontWeight weight = FontWeight.w500,

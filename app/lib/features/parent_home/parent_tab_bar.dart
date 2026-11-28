@@ -79,7 +79,7 @@ class ParentTabBar extends StatelessWidget {
                   iconSize: 24,
                   iconLabelSpacing: 2,
                   textStyle: const TextStyle(
-                    fontFamily: 'NotoSansKR',
+                    fontFamily: parentFontFamily,
                     fontSize: 12,
                     height: 1.2,
                     fontWeight: FontWeight.w500,

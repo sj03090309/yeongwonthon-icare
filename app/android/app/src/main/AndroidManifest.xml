@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="아이케어 홈 시안"
+        android:label="아이케어"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
