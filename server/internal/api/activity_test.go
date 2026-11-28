@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -270,6 +271,26 @@ func TestActivityRejectsInvalidAndDeletesData(t *testing.T) {
 	}
 	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("later", 1000)); w.Code != 403 {
 		t.Fatalf("after deletion: %d", w.Code)
+	}
+}
+
+func TestFutureActivityCanBeDistinguishedFromInvalidBatch(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, _, child := testFamily(t, s)
+	future := sampleBatch("future", 1000)
+	period := future["period"].(map[string]any)
+	period["to"] = time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
+	w := postJSON(t, s, "/v1/activity/batches", child, future)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "FUTURE_PERIOD") {
+		t.Fatalf("future period: %d %s", w.Code, w.Body)
+	}
+	w = postJSON(t, s, "/v1/activity/batches", child, sampleBatch("invalid", -1))
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "INVALID_REQUEST") {
+		t.Fatalf("invalid batch: %d %s", w.Code, w.Body)
 	}
 }
 

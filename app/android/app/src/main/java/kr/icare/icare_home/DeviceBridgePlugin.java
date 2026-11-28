@@ -196,7 +196,7 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 outcome = uploader.send(entry,
                         ActivityHttpCall.create(origin, token, entry.batchId, allowCleartext()));
             } catch (ActivityHttpCall.HttpFailure error) {
-                if (error.status != 409 && error.status != 422) throw error;
+                if (!error.permanentlyRejected()) throw error;
                 queue.acknowledge(entry.batchId, entry.receipt);
                 finishError(result, "UPLOAD_REJECTED");
                 return;
