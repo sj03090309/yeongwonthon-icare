@@ -3,20 +3,23 @@ package api
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 type Config struct {
-	DatabasePath string
-	DemoCode     string
-	Analyzer     Analyzer
-	ModelVersion string
+	DatabasePath     string
+	DemoCode         string
+	Analyzer         Analyzer
+	ModelName        string
+	AllowedWebOrigin string
 }
 
 type Server struct {
@@ -31,19 +34,47 @@ type Server struct {
 	reportGate chan struct{}
 }
 
+type configuredConnector struct{ driver.Connector }
+
+func (c configuredConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	execer, ok := conn.(driver.ExecerContext)
+	if !ok {
+		conn.Close()
+		return nil, fmt.Errorf("SQLite connection does not support context-aware setup")
+	}
+	for _, statement := range []string{"PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"} {
+		if _, err = execer.ExecContext(ctx, statement, nil); err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
 func New(config Config) (*Server, error) {
 	if config.DatabasePath == "" {
 		return nil, fmt.Errorf("database path is required")
 	}
-	db, err := sql.Open("sqlite", config.DatabasePath)
+	if config.AllowedWebOrigin != "" {
+		origin, err := url.Parse(config.AllowedWebOrigin)
+		if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" || origin.ForceQuery {
+			return nil, fmt.Errorf("invalid web origin")
+		}
+	}
+	connector, err := sqlite.NewConnector(config.DatabasePath)
 	if err != nil {
 		return nil, err
 	}
-	// Keep connection-scoped PRAGMAs consistent for this single-process SQLite server.
+	db := sql.OpenDB(configuredConnector{Connector: connector})
+	// SQLite writes are serialized for this single-process server.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0 * time.Second)
-	for _, statement := range []string{"PRAGMA foreign_keys = ON", "PRAGMA journal_mode = WAL", "PRAGMA busy_timeout = 5000"} {
+	for _, statement := range []string{"PRAGMA journal_mode = WAL"} {
 		if _, err = db.Exec(statement); err != nil {
 			db.Close()
 			return nil, err
@@ -67,6 +98,7 @@ func New(config Config) (*Server, error) {
 	s.mux.HandleFunc("POST /v1/activity/batches", s.uploadActivity)
 	s.mux.HandleFunc("GET /v1/children/{childID}/usage", s.getUsage)
 	s.mux.HandleFunc("PUT /v1/children/{childID}/usage-goals", s.setUsageGoal)
+	s.mux.HandleFunc("GET /v1/children/{childID}/usage-goals", s.getUsageGoals)
 	s.mux.HandleFunc("DELETE /v1/me/activity-data", s.deleteActivity)
 	s.mux.HandleFunc("GET /v1/posts", s.listPosts)
 	s.mux.HandleFunc("GET /v1/posts/{postID}", s.getPost)
@@ -82,7 +114,30 @@ func New(config Config) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	if s.config.AllowedWebOrigin != "" {
+		w.Header().Add("Vary", "Origin")
+	}
+	allowed := origin != "" && origin == s.config.AllowedWebOrigin
+	if allowed {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+	}
+	if r.Method == http.MethodOptions && origin != "" && r.Header.Get("Access-Control-Request-Method") != "" {
+		w.Header().Add("Vary", "Access-Control-Request-Method")
+		w.Header().Add("Vary", "Access-Control-Request-Headers")
+		method := r.Header.Get("Access-Control-Request-Method")
+		if !allowed || (method != http.MethodGet && method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
 func (s *Server) Close() error {
 	s.jobsMu.Lock()
 	s.closing = true

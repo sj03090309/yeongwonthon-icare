@@ -83,9 +83,13 @@ func TestFamilyJoinConsentAndAccess(t *testing.T) {
 		Family struct {
 			ID string `json:"id"`
 		} `json:"family"`
-		Scopes []string `json:"scopes"`
+		Scopes       []string `json:"scopes"`
+		Capabilities struct {
+			UsageCollectionConsent bool   `json:"usageCollectionConsent"`
+			UsageGoalEnforcement   string `json:"usageGoalEnforcement"`
+		} `json:"capabilities"`
 	}
-	if err = json.Unmarshal(w.Body.Bytes(), &me); err != nil || me.Family.ID != family.ID || len(me.Scopes) != 1 || me.Scopes[0] != "usage" {
+	if err = json.Unmarshal(w.Body.Bytes(), &me); err != nil || me.Family.ID != family.ID || len(me.Scopes) != 1 || me.Scopes[0] != "usage" || !me.Capabilities.UsageCollectionConsent || me.Capabilities.UsageGoalEnforcement != "unsupported" {
 		t.Fatalf("me: %s %v", w.Body, err)
 	}
 	w = callJSON(t, s, http.MethodPut, "/v1/me/consent", child, map[string]any{"version": "v1", "scopes": []string{"usage"}, "enabled": false})
@@ -93,7 +97,91 @@ func TestFamilyJoinConsentAndAccess(t *testing.T) {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
 	w = callJSON(t, s, http.MethodGet, "/v1/me", child, nil)
-	if err = json.Unmarshal(w.Body.Bytes(), &me); err != nil || len(me.Scopes) != 0 {
+	if err = json.Unmarshal(w.Body.Bytes(), &me); err != nil || len(me.Scopes) != 0 || me.Capabilities.UsageCollectionConsent {
 		t.Fatalf("revoked: %s %v", w.Body, err)
+	}
+}
+
+func TestParentCanDiscoverOnlyOwnChildren(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	_, outsider := getSession(t, s, "parent")
+	for _, tc := range []struct{ token, expected string }{{parent, childID}, {outsider, ""}, {child, ""}} {
+		w := callJSON(t, s, http.MethodGet, "/v1/me", tc.token, nil)
+		var result struct {
+			Children []struct {
+				ID string `json:"id"`
+			} `json:"children"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+			t.Fatalf("me: %d %s (%v)", w.Code, w.Body, err)
+		}
+		if tc.expected == "" && len(result.Children) != 0 {
+			t.Fatalf("unexpected children: %s", w.Body)
+		}
+		if tc.expected != "" && (len(result.Children) != 1 || result.Children[0].ID != tc.expected) {
+			t.Fatalf("missing child: %s", w.Body)
+		}
+	}
+}
+
+func TestExpiredInvitationDoesNotCreateMembership(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, parent := getSession(t, s, "parent")
+	childID, child := getSession(t, s, "child")
+	w := postJSON(t, s, "/v1/families", parent, map[string]any{})
+	var family struct {
+		ID string `json:"familyId"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &family); err != nil || w.Code != 200 {
+		t.Fatalf("family: %s (%v)", w.Body, err)
+	}
+	w = postJSON(t, s, "/v1/families/"+family.ID+"/invites", parent, nil)
+	var invite struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &invite); err != nil || w.Code != 200 {
+		t.Fatalf("invite: %s (%v)", w.Body, err)
+	}
+	if _, err := s.db.Exec("UPDATE invites SET expires_at=? WHERE code_hash=?", "2000-01-01T00:00:00Z", hashed(invite.Code)); err != nil {
+		t.Fatal(err)
+	}
+	w = postJSON(t, s, "/v1/families/join", child, map[string]any{"code": invite.Code, "consentVersion": "v1", "scopes": []string{"usage"}})
+	if w.Code != 409 {
+		t.Fatalf("expired invite: %d %s", w.Code, w.Body)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM family_members WHERE user_id=?", childID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expired membership: %d (%v)", count, err)
+	}
+	if err := s.db.QueryRow("SELECT count(*) FROM consents WHERE child_id=?", childID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expired consent: %d (%v)", count, err)
+	}
+}
+
+func TestInvitationAttemptsAreRateLimited(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, child := getSession(t, s, "child")
+	for i := 0; i < 11; i++ {
+		w := postJSON(t, s, "/v1/families/join", child, map[string]any{"code": "invalid", "consentVersion": "v1", "scopes": []string{"usage"}})
+		want := http.StatusConflict
+		if i == 10 {
+			want = http.StatusTooManyRequests
+		}
+		if w.Code != want {
+			t.Fatalf("attempt %d: got %d want %d: %s", i+1, w.Code, want, w.Body)
+		}
 	}
 }

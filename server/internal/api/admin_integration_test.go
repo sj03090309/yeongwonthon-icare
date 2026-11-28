@@ -3,8 +3,38 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
+
+func TestUploadObservabilityStoresOutcomeWithoutActivityIdentifiers(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	_, childID, child := testFamily(t, s)
+	batch := sampleBatch("private-batch", 1000)
+	row := batch["usage"].([]map[string]any)[0]
+	row["appKey"], row["id"] = "private-app", "private-evidence"
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	s.jobs.Wait()
+	var source, outcome, code, requestID string
+	if err := s.db.QueryRow("SELECT source,outcome,code,request_id FROM ops_events WHERE kind='upload' ORDER BY id DESC LIMIT 1").Scan(&source, &outcome, &code, &requestID); err != nil {
+		t.Fatal(err)
+	}
+	if source != "synthetic" || outcome != "ok" || code != "" || requestID == "" {
+		t.Fatalf("upload event: %q %q %q %q", source, outcome, code, requestID)
+	}
+	data := source + outcome + code + requestID
+	for _, secret := range []string{"private-batch", "private-app", "private-evidence", childID, child} {
+		if strings.Contains(data, secret) {
+			t.Fatalf("upload event exposes %q", secret)
+		}
+	}
+}
 
 func TestModerationAndSuspensionReachAndroid(t *testing.T) {
 	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})

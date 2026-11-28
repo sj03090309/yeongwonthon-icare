@@ -65,7 +65,7 @@ func (s *Server) scheduleReport(child, source, jobID, endDate string) {
 		defer s.jobs.Done()
 		ctx := context.WithValue(s.jobContext, reportJobKey{}, jobID)
 		var parent string
-		err := s.db.QueryRowContext(ctx, `SELECT p.user_id FROM family_members c JOIN family_members p ON p.family_id=c.family_id WHERE c.user_id=? AND c.role='child' AND p.role='parent' LIMIT 1`, child).Scan(&parent)
+		err := s.db.QueryRowContext(ctx, `SELECT p.user_id FROM family_members c JOIN family_members p ON p.family_id=c.family_id LEFT JOIN member_state m ON m.user_id=p.user_id WHERE c.user_id=? AND c.role='child' AND p.role='parent' AND COALESCE(m.status,'active')='active' LIMIT 1`, child).Scan(&parent)
 		end, parseErr := time.Parse("2006-01-02", endDate)
 		if err != nil || parseErr != nil {
 			if ctx.Err() == nil {

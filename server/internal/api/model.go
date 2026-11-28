@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"google.golang.org/genai"
@@ -14,12 +15,25 @@ import (
 type ModelObservation struct {
 	EvidenceID   string `json:"evidenceId"`
 	Category     string `json:"category"`
+	Topic        string `json:"topic"`
 	DurationMs   int64  `json:"durationMs"`
 	SessionCount *int64 `json:"sessionCount"`
+	DayOffset    int    `json:"dayOffset"`
+	Quality      string `json:"quality"`
+	FullDay      bool   `json:"fullDay"`
 }
 type ModelInput struct {
 	Candidates   []string           `json:"candidates"`
 	Observations []ModelObservation `json:"observations"`
+	Situation    string             `json:"situation"`
+	Comparison   *ModelComparison   `json:"comparison,omitempty"`
+}
+type ModelComparison struct {
+	Basis              string  `json:"basis"`
+	CurrentDurationMs  int64   `json:"currentDurationMs"`
+	BaselineDurationMs float64 `json:"baselineDurationMs"`
+	CurrentNightMs     int64   `json:"currentNightMs"`
+	BaselineNightMs    float64 `json:"baselineNightMs"`
 }
 type ModelInterest struct {
 	Keyword     string   `json:"keyword"`
@@ -45,6 +59,21 @@ type Analyzer interface {
 type GeminiAnalyzer struct {
 	Client *genai.Client
 	Model  string
+}
+
+// Only curated public app identifiers may become specific topics. Unknown
+// identifiers are never sent to the model. The Minecraft package is listed at
+// https://play.google.com/store/apps/details?id=com.mojang.minecraftpe.
+func publicTopic(row usageRow) (string, string) {
+	categories := map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
+	category := categories[row.Category]
+	if category == "" {
+		category = "기타"
+	}
+	if row.Category == "game" && (row.AppKey == "com.mojang.minecraftpe" || row.AppKey == "minecraft") {
+		return "마인크래프트", category
+	}
+	return category, category
 }
 
 func NewGeminiAnalyzer(ctx context.Context, key, model string) (*GeminiAnalyzer, error) {
@@ -77,7 +106,7 @@ func (g *GeminiAnalyzer) Analyze(ctx context.Context, input ModelInput) (ModelOu
 	defer cancel()
 	noContinuation := false
 	config := &genai.GenerateContentConfig{ResponseMIMEType: "application/json", ResponseJsonSchema: schema, AutomaticContinuation: &noContinuation,
-		SystemInstruction: genai.NewContentFromText("제공된 익명 집계와 후보만 사용하세요. 제공되지 않은 주제, 실제 활동, 감정이나 원인을 단정하지 말고 한국어 JSON을 반환하세요.", genai.RoleUser)}
+		SystemInstruction: genai.NewContentFromText("제공된 익명 집계와 후보만 사용하세요. situation이 insufficient_baseline이면 기간 간 변화를 추론하지 마세요. 관측 범위가 부분적이거나 품질이 불명확하면 이를 고려하세요. 제공되지 않은 주제, 실제 활동, 감정이나 원인을 단정하지 말고 한국어 JSON을 반환하세요.", genai.RoleUser)}
 	for attempt := 0; attempt < 2; attempt++ {
 		response, callErr := g.Client.Models.GenerateContent(ctx, g.Model, []*genai.Content{genai.NewContentFromText(string(data), genai.RoleUser)}, config)
 		if callErr == nil && response != nil {
@@ -105,24 +134,20 @@ func enrichReport(result report, rows []usageRow, output ModelOutput) (report, e
 	if len(output.Interests) > 5 || len(output.Actions) > 5 || len(output.RelatedTopics) > 10 || len(output.Limits) > 10 {
 		return result, errors.New("model response exceeds limits")
 	}
-	categories := map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
 	evidence := map[string]string{}
-	categoryByID := map[string]string{}
-	candidates := map[string]bool{}
+	topicByID := map[string]string{}
+	categoriesByTopic := map[string]string{}
 	for i, row := range rows {
 		if row.DurationMs == nil || *row.DurationMs == 0 {
 			continue
 		}
-		category := categories[row.Category]
-		if category == "" {
-			category = "기타"
-		}
+		topic, category := publicTopic(row)
 		id := fmt.Sprintf("e%d", i+1)
 		evidence[id] = row.ID
-		categoryByID[id] = category
-		candidates[category] = true
+		topicByID[id] = topic
+		categoriesByTopic[topic] = category
 	}
-	valid := func(ids []string, category string) bool {
+	valid := func(ids []string, topic string) bool {
 		if len(ids) == 0 || len(ids) > 500 {
 			return false
 		}
@@ -130,34 +155,30 @@ func enrichReport(result report, rows []usageRow, output ModelOutput) (report, e
 			if _, ok := evidence[id]; !ok {
 				return false
 			}
-			if category != "" && categoryByID[id] != category {
+			if topic != "" && topicByID[id] != topic {
 				return false
 			}
 		}
 		return true
 	}
-	interests := []reportInterest{}
+	interests := append([]reportInterest{}, result.Interests...)
+	updated := map[string]bool{}
 	for _, item := range output.Interests {
-		if len(item.Keyword) > 100 || len(item.Description) > 500 || !candidates[item.Keyword] || item.Category != item.Keyword || !valid(item.EvidenceIDs, item.Keyword) {
+		category, candidate := categoriesByTopic[item.Keyword]
+		if len(item.Keyword) > 100 || len(item.Description) > 500 || !candidate || item.Category != category || updated[item.Keyword] || !valid(item.EvidenceIDs, item.Keyword) {
 			continue
 		}
-		ids := []string{}
-		for _, id := range item.EvidenceIDs {
-			ids = append(ids, evidence[id])
-		}
-		score := 0
-		for _, old := range result.Interests {
-			for i, row := range rows {
-				if fmt.Sprintf("e%d", i+1) == item.EvidenceIDs[0] && old.Category == row.Category && old.Score > score {
-					score = old.Score
-				}
+		for i := range interests {
+			if interests[i].Keyword == item.Keyword && interests[i].Category == category {
+				interests[i].Description = item.Description
+				updated[item.Keyword] = true
+				break
 			}
 		}
-		interests = append(interests, reportInterest{Keyword: item.Keyword, Category: item.Category, Score: score, Confidence: "low", EvidenceIDs: ids, Description: item.Description})
 	}
 	actions := []any{}
 	for _, item := range output.Actions {
-		if item.Kind != "conversation" || len(item.Title) > 300 || !valid(item.EvidenceIDs, "") {
+		if item.Kind != "conversation" || strings.TrimSpace(item.Title) == "" || len(item.Title) > 300 || !valid(item.EvidenceIDs, "") {
 			continue
 		}
 		ids := []string{}
@@ -166,9 +187,12 @@ func enrichReport(result report, rows []usageRow, output ModelOutput) (report, e
 		}
 		actions = append(actions, map[string]any{"kind": item.Kind, "title": item.Title, "evidenceIds": ids})
 	}
+	if len(actions) == 0 {
+		actions = result.Actions
+	}
 	topics := []string{}
 	for _, topic := range output.RelatedTopics {
-		if candidates[topic] {
+		if _, ok := categoriesByTopic[topic]; ok {
 			topics = append(topics, topic)
 		}
 	}
@@ -186,24 +210,26 @@ func enrichReport(result report, rows []usageRow, output ModelOutput) (report, e
 	return result, nil
 }
 
-func modelInput(rows []usageRow) ModelInput {
-	categories := map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
-	out := ModelInput{Candidates: []string{}, Observations: []ModelObservation{}}
+func modelInput(rows []usageRow, end time.Time, situation string, comparison *ModelComparison) ModelInput {
+	out := ModelInput{Candidates: []string{}, Observations: []ModelObservation{}, Situation: situation, Comparison: comparison}
+	endDate := time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
 	seen := map[string]bool{}
 	for i, row := range rows {
 		if row.DurationMs == nil || *row.DurationMs == 0 {
 			continue
 		}
-		category := categories[row.Category]
-		if category == "" {
-			category = "기타"
-		}
-		seen[category] = true
+		topic, category := publicTopic(row)
+		seen[topic] = true
 		duration := int64(0)
 		if row.DurationMs != nil {
 			duration = *row.DurationMs
 		}
-		out.Observations = append(out.Observations, ModelObservation{EvidenceID: fmt.Sprintf("e%d", i+1), Category: category, DurationMs: duration, SessionCount: row.SessionCount})
+		day, _ := time.Parse("2006-01-02", row.LocalDate)
+		quality := "unknown"
+		if row.Quality == "complete" || row.Quality == "estimated" {
+			quality = row.Quality
+		}
+		out.Observations = append(out.Observations, ModelObservation{EvidenceID: fmt.Sprintf("e%d", i+1), Category: category, Topic: topic, DurationMs: duration, SessionCount: row.SessionCount, DayOffset: int(day.Sub(endDate).Hours() / 24), Quality: quality, FullDay: row.fullDay})
 	}
 	for category := range seen {
 		out.Candidates = append(out.Candidates, category)
