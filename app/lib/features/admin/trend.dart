@@ -131,16 +131,31 @@ class _TrendState extends State<Trend> {
                 );
               },
             ),
-            Row(
-              children: [
-                Container(width: 7, height: 7, color: critical),
-                const SizedBox(width: 5),
-                Text('오류', style: font(11, c: muted)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(reading, style: font(11, w: FontWeight.w600)),
-                ),
-              ],
+            ExcludeSemantics(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(dayText(readDay['day']), style: font(11, c: muted)),
+                  for (final (label, key, color) in [
+                    ('수신', 'uploads', accent),
+                    ('완료', 'reports', chartSecondary),
+                    ('오류', 'errors', critical),
+                  ])
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(width: 7, height: 7, color: color),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$label ${readDay[key]}건',
+                          style: font(11, w: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ],
         ),
