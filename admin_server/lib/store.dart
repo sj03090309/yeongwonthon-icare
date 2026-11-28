@@ -140,6 +140,7 @@ class Store {
     return {
       ...accounts,
       ...last,
+      'billing': _billingSnapshot(),
       'asOf': now,
       'periodStart': from,
       'days': days,
@@ -187,6 +188,43 @@ class Store {
       ),
     };
   }, write: false);
+
+  Json billingOverview() => transaction(_billingSnapshot, write: false);
+
+  Json _billingSnapshot() {
+    final hasSubscriptions =
+        count(
+          "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='subscriptions'",
+        ) !=
+        0;
+    final planId = hasSubscriptions ? "COALESCE(s.plan_id,'basic')" : "'basic'";
+    final subscriptionJoin = hasSubscriptions
+        ? "LEFT JOIN subscriptions s ON s.user_id=u.id AND s.status='active'"
+        : '';
+    final accounts = rows('''
+      SELECT $planId AS planId, COUNT(*) AS accounts
+      FROM users u
+      LEFT JOIN member_state m ON m.user_id=u.id
+      $subscriptionJoin
+      WHERE u.role='parent' AND COALESCE(m.status,'active')='active'
+      GROUP BY 1
+    ''');
+    final counts = {'basic': 0, 'blue': 0, 'gold': 0};
+    for (final row in accounts) {
+      counts[row['planId'] as String] = row['accounts'] as int;
+    }
+    // The display metric uses current plan prices from the documented catalog.
+    const blueMonthlyPriceKrw = 9900, goldMonthlyPriceKrw = 19900;
+    return {
+      'billingMode': 'simulated',
+      'currency': 'KRW',
+      'planCounts': counts,
+      'simulatedMonthlyEquivalentKrw':
+          counts['blue']! * blueMonthlyPriceKrw +
+          counts['gold']! * goldMonthlyPriceKrw,
+      'actualCollectedKrw': 0,
+    };
+  }
 
   static const _memberWhere =
       """FROM users u LEFT JOIN member_state s ON s.user_id=u.id

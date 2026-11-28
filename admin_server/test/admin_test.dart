@@ -70,7 +70,12 @@ void main() {
   test('운영자 세션, 출처, 만료와 로그아웃이 모든 운영 경로에 적용된다', () async {
     configureDataMode(store, ConsoleMode.live);
     expect((await req('POST', 'demo-session', body: {})).statusCode, 404);
-    for (final path in ['overview', 'users', 'moderation']) {
+    for (final path in [
+      'overview',
+      'users',
+      'moderation',
+      'billing/overview',
+    ]) {
       expect(
         (await req(
           'GET',
@@ -109,6 +114,80 @@ void main() {
     store.db.execute('UPDATE admin_sessions SET expires_ms=0');
     expect((await req('GET', 'moderation', cookie: next)).statusCode, 401);
   });
+  test('구독 집계는 정상 보호자의 현재 등급만 월 환산액으로 표시한다', () async {
+    const now = '2026-11-29T00:00:00Z';
+    for (final id in [
+      'default',
+      'basic',
+      'first-blue',
+      'second-blue',
+      'gold',
+      'suspended',
+      'child',
+    ]) {
+      store.db.execute('INSERT INTO users VALUES(?,?,?)', [
+        id,
+        id == 'child' ? 'child' : 'parent',
+        now,
+      ]);
+    }
+    for (final (id, plan) in [
+      ('basic', 'basic'),
+      ('first-blue', 'blue'),
+      ('second-blue', 'blue'),
+      ('gold', 'gold'),
+      ('suspended', 'gold'),
+      ('child', 'blue'),
+    ]) {
+      store.db.execute(
+        'INSERT INTO subscriptions(user_id,plan_id,updated_at) VALUES(?,?,?)',
+        [id, plan, now],
+      );
+    }
+    store.db.execute(
+      "INSERT INTO member_state VALUES('suspended','suspended',1)",
+    );
+    store.db.execute("INSERT INTO member_state VALUES('gold','active',1)");
+    store.db.execute(
+      '''INSERT INTO billing_events(id,user_id,request_key,previous_plan_id,plan_id,amount_krw,created_at)
+      VALUES('old','basic','old','basic','gold',19900,?)''',
+      [now],
+    );
+
+    final cookie = await login();
+    final response = await req('GET', 'billing/overview', cookie: cookie);
+    expect(response.statusCode, 200);
+    final billing = await payload(response);
+    expect(billing, {
+      'billingMode': 'simulated',
+      'currency': 'KRW',
+      'planCounts': {'basic': 2, 'blue': 2, 'gold': 1},
+      'simulatedMonthlyEquivalentKrw': 39700,
+      'actualCollectedKrw': 0,
+    });
+    final operationalOverview = await payload(
+      await req('GET', 'overview?source=live&days=30', cookie: cookie),
+    );
+    expect(operationalOverview['billing'], billing);
+  });
+
+  test('구독 테이블 이전 데이터베이스에서도 정상 보호자를 기본 등급으로 집계한다', () async {
+    const now = '2026-11-29T00:00:00Z';
+    store.db.execute("INSERT INTO users VALUES('parent','parent',?)", [now]);
+    store.db.execute("INSERT INTO users VALUES('child','child',?)", [now]);
+    store.db.execute('DROP TABLE subscriptions');
+    final response = await req(
+      'GET',
+      'billing/overview',
+      cookie: await login(),
+    );
+    expect(response.statusCode, 200);
+    final billing = await payload(response);
+    expect(billing['planCounts'], {'basic': 1, 'blue': 0, 'gold': 0});
+    expect(billing['simulatedMonthlyEquivalentKrw'], 0);
+    expect(billing['actualCollectedKrw'], 0);
+  });
+
   test('운영자 암호 변경 시 변경 전 세션을 만료시킨다', () async {
     final oldCookie = await login();
     api = AdminApi(

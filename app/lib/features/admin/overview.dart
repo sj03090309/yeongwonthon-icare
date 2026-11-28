@@ -171,6 +171,10 @@ class _OverviewState extends State<Overview> {
             ],
             const SizedBox(height: 18),
             _membership(d),
+            if (d['billing'] case final Json billing) ...[
+              const SizedBox(height: 18),
+              _billing(billing),
+            ],
           ],
         ],
       );
@@ -810,6 +814,62 @@ class _OverviewState extends State<Overview> {
               textAlign: TextAlign.end,
               style: font(12, c: muted),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _billing(Json data) {
+    final counts = data['planCounts'] as Json;
+    final equivalent = numText(data['simulatedMonthlyEquivalentKrw'] as int);
+    final collected = numText(data['actualCollectedKrw'] as int);
+    return Panel(
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 17),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const BlockTitle('보호자 구독 분포'),
+          const SizedBox(height: 3),
+          Text('정상 상태 보호자 계정 · 전체 출처', style: font(13, c: muted)),
+          const SizedBox(height: 13),
+          Wrap(
+            spacing: 30,
+            runSpacing: 10,
+            children: [
+              for (final (id, label, color) in [
+                ('basic', 'BASIC', muted),
+                ('blue', 'BLUE', accent),
+                ('gold', 'GOLD', warning),
+              ])
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: font(13, w: FontWeight.w700, c: color),
+                    ),
+                    Text(
+                      '${numText(counts[id] as int)}명',
+                      style: font(22, w: FontWeight.w700),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          const Divider(),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 18,
+            runSpacing: 4,
+            children: [
+              Text(
+                '가상 구독 월 환산액 $equivalent원',
+                style: font(15, w: FontWeight.w700),
+              ),
+              Text('실수납액 $collected원', style: font(15, c: muted)),
+            ],
           ),
         ],
       ),

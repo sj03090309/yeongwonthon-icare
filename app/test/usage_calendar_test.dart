@@ -32,6 +32,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('11월 26일에는 이용 기록이 없어요.'), findsOneWidget);
     expect(find.text('기록된 이용시간 0분'), findsNothing);
+    expect(day(11, 29), findsNothing);
+    await tester.tap(find.text('달력 보기'));
+    await tester.pumpAndSettle();
     expect(tester.widget<Semantics>(day(11, 29)).properties.enabled, false);
     expect(
       tester
@@ -43,12 +46,18 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.tap(find.text('달력 접기'));
+    await tester.pumpAndSettle();
+    expect(day(11, 29), findsNothing);
+    expect(find.text('11월 26일에는 이용 기록이 없어요.'), findsOneWidget);
   });
 
   testWidgets('기간은 시작과 종료일을 포함하고 기록된 날만 합산한다', (tester) async {
     await tester.pumpWidget(page());
     await tester.tap(find.text('기간 선택'));
     await tester.pumpAndSettle();
+    expect(find.text('시작 날짜를 선택하세요.'), findsOneWidget);
+    expect(find.text('기간을 선택하면 이용 기록이 표시돼요.'), findsNothing);
     await tester.tap(day(11, 28));
     await tester.pumpAndSettle();
     expect(find.text('종료 날짜를 선택하세요.'), findsOneWidget);
@@ -90,6 +99,8 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(page());
+    await tester.tap(find.text('달력 보기'));
+    await tester.pump();
     await tester.tap(find.byTooltip('이전 달'));
     await tester.pump();
     expect(find.text('2026년 10월'), findsOneWidget);
@@ -100,5 +111,31 @@ void main() {
     await tester.scrollUntilVisible(find.text('10월 31일에는 이용 기록이 없어요.'), 110);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('최근 7일이 두 달에 걸쳐 있어도 한 줄에서 기간을 선택한다', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UsageCalendarPage(
+          days: demoUsageDays,
+          from: DateTime.utc(2026, 11, 26),
+          through: DateTime.utc(2026, 12, 2),
+          sourceLabel: '실사용 기록',
+        ),
+      ),
+    );
+    expect(day(11, 25), findsNothing);
+    expect(day(11, 26), findsOneWidget);
+    expect(day(12, 2), findsOneWidget);
+    expect(find.byTooltip('이전 달'), findsNothing);
+
+    await tester.tap(find.text('기간 선택'));
+    await tester.pumpAndSettle();
+    await tester.tap(day(11, 28));
+    await tester.pumpAndSettle();
+    await tester.tap(day(12, 1));
+    await tester.pumpAndSettle();
+    expect(find.text('11월 28일 ~ 12월 1일'), findsOneWidget);
+    expect(find.text('기록된 이용시간 2시간 · 1/4일 기록'), findsOneWidget);
   });
 }

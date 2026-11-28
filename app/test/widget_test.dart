@@ -12,6 +12,11 @@ Finder tabWithLabel(String label) => find.byWidgetPredicate(
       widget.properties.label == label,
 );
 
+Finder readingTextContaining(String text) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Text && (widget.semanticsLabel?.contains(text) ?? false),
+);
+
 void main() {
   testWidgets('유리 탭 바에서 누르거나 끌면 해당 탭 하나만 선택된다', (tester) async {
     tester.view.physicalSize = const Size(390, 724);
@@ -79,7 +84,7 @@ void main() {
     await tester.pumpWidget(const IcareApp(designPreview: true));
     await tester.pumpAndSettle();
     final game = find.text('마인크래프트');
-    final question = find.textContaining('어떤 걸 만들어 보고 싶어?');
+    final question = readingTextContaining('어떤 걸 만들어 보고 싶어?');
     final bar = tester.getRect(tabWithLabel('홈'));
     expect(bar.bottom, lessThanOrEqualTo(546));
     await Scrollable.ensureVisible(tester.element(game));
@@ -150,7 +155,7 @@ void main() {
 
     final game = find.text('마인크래프트');
     final video = find.text('영상 콘텐츠');
-    final question = find.textContaining('어떤 걸 만들어 보고 싶어?');
+    final question = readingTextContaining('어떤 걸 만들어 보고 싶어?');
     expect(question, findsOneWidget);
     expect(find.text('추천 근거 보기'), findsNothing);
     final gameY = tester.getTopLeft(game).dy;
@@ -210,15 +215,24 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('이틀간의 이용 기록'), findsOneWidget);
+    expect(find.text('마인크래프트'), findsNothing);
+    await tester.tapAt(tester.getCenter(tabWithLabel('홈')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('마인크래프트'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('대화와 활동 보기'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
     expect(find.text('함께할 활동'), findsOneWidget);
-    expect(question, findsNothing);
+    expect(question, findsOneWidget);
     await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('마인크래프트'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('영상 콘텐츠'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('대화와 활동 보기'));
     await tester.pumpAndSettle();
     expect(find.text('요즘 같이 보고 싶은 영상이 있어?'), findsOneWidget);
   });
@@ -245,7 +259,7 @@ void main() {
       );
       expect(find.byType(BottomSheet), findsNothing);
       expect(tabWithLabel('커뮤니티'), findsNothing);
-      expect(find.textContaining('종이에 그린 블록을 오려'), findsOneWidget);
+      expect(readingTextContaining('종이에 그린 블록을 오려'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       if (systemBack) {
@@ -254,7 +268,7 @@ void main() {
         await tester.tap(find.byType(BackButton));
       }
       await tester.pumpAndSettle();
-      expect(find.text('관심사와 관련된 글'), findsOneWidget);
+      expect(find.text(CommunityPostPage.exampleTitle), findsOneWidget);
       expect(
         tester
             .getSemantics(tabWithLabel('커뮤니티'))
