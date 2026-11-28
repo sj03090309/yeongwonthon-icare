@@ -41,7 +41,15 @@ class IcareApp extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: child,
+            child: ScrollConfiguration(
+              behavior: const MaterialScrollBehavior().copyWith(
+                physics: MediaQuery.disableAnimationsOf(context)
+                    ? null
+                    : const BouncingScrollPhysics(),
+                overscroll: false,
+              ),
+              child: child!,
+            ),
           ),
         ),
       ),

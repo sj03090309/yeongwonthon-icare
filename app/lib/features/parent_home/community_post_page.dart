@@ -32,8 +32,20 @@ class CommunityPostPage extends StatelessWidget {
           ),
       ],
     ),
-    body: SafeArea(top: false, child: content),
+    body: SafeArea(top: false, child: _articleBody(context)),
   );
+
+  Widget _articleBody(BuildContext context) {
+    final animation = ModalRoute.of(context)?.animation;
+    // Use the route clock so system Back can reverse or cancel the motion.
+    final position =
+        animation == null || MediaQuery.disableAnimationsOf(context)
+        ? const AlwaysStoppedAnimation(Offset.zero)
+        : animation
+              .drive(CurveTween(curve: Curves.easeOutCubic))
+              .drive(Tween(begin: const Offset(0, .025), end: Offset.zero));
+    return SlideTransition(position: position, child: content);
+  }
 }
 
 class CommunityPostArticle extends StatelessWidget {
