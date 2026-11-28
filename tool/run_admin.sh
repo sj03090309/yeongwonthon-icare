@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+mode="${1:-}"
+case "$mode" in ""|--demo) ;; *) echo "사용법: $0 [--demo]" >&2; exit 2 ;; esac
+flutter_bin="${FLUTTER_BIN:-flutter}"
+go_bin="${GO_BIN:-go}"
+dart_bin="${DART_BIN:-$(dirname "$(command -v "$flutter_bin")")/dart}"
+if [ "$mode" = "--demo" ]; then default_db="$root/build/admin-demo.sqlite3"; else default_db="$root/server/icare.sqlite3"; fi
+export ICARE_DB_PATH="${ICARE_DB_PATH:-$default_db}"
+case "$ICARE_DB_PATH" in /*) ;; *) ICARE_DB_PATH="$PWD/$ICARE_DB_PATH" ;; esac
+if [ "$mode" = "" ]; then : "${ICARE_ADMIN_USER:?운영자 계정을 지정해 주세요}" "${ICARE_ADMIN_PASSWORD:?운영자 암호를 지정해 주세요}"; fi
+internal_port="${ICARE_ANDROID_PORT:-18081}"
+export ICARE_ANDROID_URL="http://127.0.0.1:$internal_port"
+mkdir -p "$root/build" "$(dirname "$ICARE_DB_PATH")"
+(cd "$root/app" && "$flutter_bin" pub get && "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --target=lib/main_admin.dart --output="$root/build/admin-web")
+cp "$root/tool/admin_web/index.html" "$root/tool/admin_web/favicon.png" "$root/build/admin-web/"
+(cd "$root/admin_server" && "$dart_bin" pub get)
+(cd "$root/server" && "$go_bin" build -o "$root/build/icare-android-api" ./cmd/server)
+console_pid=""
+android_pid=""
+cleanup() {
+  if [ -n "$android_pid" ]; then kill "$android_pid" 2>/dev/null || true; fi
+  if [ -n "$console_pid" ]; then kill "$console_pid" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+cd "$root/admin_server"
+if [ "$mode" = "--demo" ]; then "$dart_bin" run bin/server.dart --demo & else "$dart_bin" run bin/server.dart & fi
+console_pid=$!
+# Validate the DB mode before starting Android background jobs.
+console_host="${ICARE_ADMIN_HOST:-127.0.0.1}"
+case "$console_host" in 0.0.0.0) console_host=127.0.0.1 ;; ::) console_host='[::1]' ;; *:*) console_host="[$console_host]" ;; esac
+session_url="http://$console_host:${ICARE_ADMIN_PORT:-8811}/v1/admin/session"
+for ((i=0;i<150;i++)); do
+  kill -0 "$console_pid" 2>/dev/null || { wait "$console_pid"; exit 1; }
+  if curl -fsS --max-time 1 "$session_url" >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+curl -fsS --max-time 2 "$session_url" >/dev/null
+ICARE_LISTEN_ADDR="127.0.0.1:$internal_port" "$root/build/icare-android-api" &
+android_pid=$!
+for ((i=0;i<100;i++)); do
+  kill -0 "$android_pid" 2>/dev/null || { wait "$android_pid"; exit 1; }
+  if curl -fsS --max-time 1 "$ICARE_ANDROID_URL/health" >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+curl -fsS --max-time 2 "$ICARE_ANDROID_URL/health" >/dev/null
+wait "$console_pid"

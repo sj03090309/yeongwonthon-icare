@@ -1,0 +1,60 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+typedef Json = Map<String, dynamic>;
+List<Json> records(dynamic value) => (value as List).cast<Json>();
+
+class ApiFailure implements Exception {
+  final int status;
+  final String message;
+  const ApiFailure(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
+class ConsoleApi {
+  final http.Client client = http.Client();
+  void Function()? onExpired;
+  Future<Json> call(
+    String path, {
+    String method = 'GET',
+    Map<String, String>? query,
+    Json? body,
+  }) async {
+    final uri = Uri.base
+        .resolve('/v1/admin/$path')
+        .replace(queryParameters: query);
+    final request = http.Request(method, uri)
+      ..headers['x-icare-request'] = 'console';
+    if (body != null) {
+      request.headers['content-type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    try {
+      final reply = await (() async => http.Response.fromStream(
+        await client.send(request),
+      ))().timeout(const Duration(seconds: 15));
+      if (reply.statusCode == 401 && path != 'login' && path != 'session') {
+        onExpired?.call();
+      }
+      final decoded = jsonDecode(utf8.decode(reply.bodyBytes));
+      if (reply.statusCode < 200 || reply.statusCode >= 300) {
+        throw ApiFailure(
+          reply.statusCode,
+          decoded is Json && decoded['error'] is String
+              ? decoded['error']
+              : '요청을 처리하지 못했습니다.',
+        );
+      }
+      return decoded as Json;
+    } on TimeoutException {
+      throw const ApiFailure(0, '서버 응답이 지연되고 있습니다. 다시 시도해 주세요.');
+    } on http.ClientException {
+      throw const ApiFailure(0, '서버에 연결하지 못했습니다. 연결 상태를 확인해 주세요.');
+    } on FormatException {
+      throw const ApiFailure(0, '서버 응답을 읽을 수 없습니다.');
+    }
+  }
+}
