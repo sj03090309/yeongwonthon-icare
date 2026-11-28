@@ -82,7 +82,17 @@ void main() {
     await tester.pumpAndSettle();
     final bar = tester.getRect(tabWithLabel('홈'));
     expect(bar.bottom, lessThanOrEqualTo(546));
-    expect(tester.getBottomLeft(find.text('추천 근거 보기')).dy, lessThan(bar.top));
+    final evidence = find.text('추천 근거 보기');
+    expect(tester.getBottomLeft(evidence).dy, lessThan(bar.top));
+    await tester.tap(evidence);
+    await tester.pump();
+    expect(find.text('오늘 90분'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('종이 블록으로 만들고 싶은 집을 함께 그려 보세요.'),
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byType(BottomSheet), findsNothing);
     await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
     await tester.pump();
     final fade = find
@@ -137,11 +147,51 @@ void main() {
     final theme = Theme.of(tester.element(find.text('하린의 오늘')));
     expect(theme.textTheme.bodyMedium!.fontFamily, 'Pretendard');
 
+    final game = find.text('마인크래프트');
+    final video = find.text('영상 콘텐츠');
+    final gameY = tester.getTopLeft(game).dy;
+    final videoY = tester.getTopLeft(video).dy;
+    final semantics = find.ancestor(
+      of: game,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.expanded != null,
+      ),
+    );
+    expect(tester.widget<Semantics>(semantics).properties.expanded, isFalse);
+
+    await tester.tap(game);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final movingY = tester.getTopLeft(video).dy;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(game).dy, gameY);
+    expect(movingY, greaterThan(videoY));
+    expect(movingY, lessThan(tester.getTopLeft(video).dy));
+    expect(tester.widget<Semantics>(semantics).properties.expanded, isTrue);
+    expect(find.text('어제 60분'), findsOneWidget);
+    expect(find.text('오늘 90분'), findsOneWidget);
+    expect(find.text('함께할 활동'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    await tester.tap(game);
+    await tester.pumpAndSettle();
+    expect(find.text('어제 60분'), findsNothing);
+    expect(tester.getTopLeft(video).dy, videoY);
+    await tester.tap(video);
+    await tester.pumpAndSettle();
+    expect(find.text('오늘 30분'), findsOneWidget);
+    expect(find.text('어제 0분'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.tap(video);
+    await tester.pumpAndSettle();
+    expect(find.text('오늘 30분'), findsNothing);
+
     await tester.tap(find.text('추천 근거 보기'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('어제 60분, 오늘 90분'), findsOneWidget);
-    await tester.tap(find.byTooltip('닫기'));
-    await tester.pumpAndSettle();
+    expect(find.text('어제 60분'), findsOneWidget);
+    expect(find.text('추천 근거 보기'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+
     await tester.tapAt(tester.getCenter(tabWithLabel('분석')));
     await tester.pumpAndSettle();
     expect(find.text('이틀간의 이용 기록'), findsOneWidget);
