@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:icare_home/features/billing/billing_data.dart';
+import 'package:icare_home/features/billing/plan_switch.dart';
 import 'package:icare_home/features/parent_home/community_connection.dart';
 import 'package:icare_home/features/parent_home/session_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -136,10 +137,10 @@ void main() {
     expect(find.text('무료 · 가상 구독'), findsOneWidget);
     expect(find.text('자녀 연결 코드 발급'), findsOneWidget);
     expect(find.text('지원용 계정 ID'), findsOneWidget);
-    await tester.tap(find.text('BASIC 이용권'));
+    await tester.tap(find.text('플랜 비교'));
     await tester.pumpAndSettle();
     expect(find.text('가상 구독 · 실제 결제 없음'), findsOneWidget);
-    expect(find.text('월 9,900원'), findsOneWidget);
+    expect(find.text('무료 이용권'), findsOneWidget);
     expect(find.text('이용 중'), findsOneWidget);
     expect(
       tester
@@ -148,9 +149,33 @@ void main() {
       isNull,
     );
 
+    Finder option(String name) => find.descendant(
+      of: find.byType(BillingPlanSwitch),
+      matching: find.text(name),
+    );
+
+    final thumb = find.byKey(const ValueKey('plan-switch-thumb'));
+    final initialThumb = tester.getRect(thumb);
+    await tester.tap(option('BLUE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(tester.getSize(thumb).width, greaterThan(initialThumb.width));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(thumb).left, closeTo(initialThumb.right, .1));
+
+    await tester.tap(find.widgetWithText(FilledButton, 'BLUE PASS 체험하기'));
+    await tester.pumpAndSettle();
+    expect(find.text('이용권 변경 확인'), findsOneWidget);
+    expect(find.text('월 9,900원'), findsOneWidget);
+    expect(find.text('실제 청구 금액'), findsOneWidget);
+    expect(find.text('0원'), findsOneWidget);
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(transitions, isEmpty);
+
     Future<void> change(String name, String action) async {
       final previousPlan = connection.billing?.subscription?.id;
-      final row = find.text(name);
+      final row = option(name);
       await tester.ensureVisible(row);
       await tester.tap(row);
       await tester.pumpAndSettle();
@@ -189,6 +214,37 @@ void main() {
     expect(find.text('BASIC 이용권'), findsOneWidget);
     expect(connection.billing?.subscription?.visibleBadge, isNull);
     expect(transitions, ['blue', 'gold', 'basic']);
+  });
+
+  testWidgets('동작 줄이기를 켜면 이용권 선택 표시가 즉시 이동한다', (tester) async {
+    final catalog = BillingCatalog.fromJson(_catalog());
+    var selected = BillingPlanId.basic;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => BillingPlanSwitch(
+              plans: catalog.plans,
+              selected: selected,
+              onSelected: (id) => setState(() => selected = id),
+            ),
+          ),
+        ),
+      ),
+    );
+    final thumb = find.byKey(const ValueKey('plan-switch-thumb'));
+    final initialThumb = tester.getRect(thumb);
+    await tester.tap(find.text('GOLD'));
+    await tester.pump();
+    expect(
+      tester.getRect(thumb).left,
+      closeTo(initialThumb.left + 2 * initialThumb.width, .1),
+    );
+    expect(tester.getSize(thumb).width, closeTo(initialThumb.width, .1));
   });
 
   test('응답 유실 후 기존 등급을 유지하고 같은 키로 재시도한다', () async {
