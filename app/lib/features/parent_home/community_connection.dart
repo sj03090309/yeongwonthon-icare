@@ -526,83 +526,150 @@ class _ParentAccountState extends State<ParentAccount> {
   @override
   Widget build(BuildContext context) {
     final id = widget.connection.supportId;
+    final openChild = _isIOS ? null : widget.openChild;
     return ListView(
+      primary: false,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 95),
       children: [
-        Text('내 정보', style: lettering(28, weight: FontWeight.w800)),
-        const SizedBox(height: 18),
-        if (!_isIOS && widget.openChild != null)
-          OutlinedButton(
-            onPressed: widget.openChild,
-            child: const Text('자녀 기기 연결'),
-          ),
+        const IcareScreenHeading('내 정보'),
+        const SizedBox(height: 22),
         if (id == null) ...[
-          Text('부모 테스트 계정 연결', style: lettering(19, weight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          TextField(
-            controller: code,
-            obscureText: true,
-            onSubmitted: (_) => connect(),
-            decoration: const InputDecoration(labelText: '테스트 접속 코드'),
-          ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(error!),
-            ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: busy ? null : connect,
-            child: Text(busy ? '연결 중…' : '로그인'),
-          ),
-        ] else ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              onPressed: busy ? null : inviteChild,
-              icon: const Icon(Icons.link),
-              label: const Text('자녀 연결 코드 발급'),
-            ),
-          ),
-          if (_isIOS)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                '자녀의 Android 기기에서 가족을 연결하고 앱 이용 기록을 공유할 수 있어요.',
-                style: lettering(14, color: Palette.muted),
+          IcareInsetGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '부모 테스트 계정 연결',
+                      style: lettering(19, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: code,
+                      obscureText: true,
+                      onSubmitted: (_) => connect(),
+                      decoration: const InputDecoration(labelText: '테스트 접속 코드'),
+                    ),
+                    if (error case final message?) ...[
+                      const SizedBox(height: 8),
+                      Semantics(liveRegion: true, child: Text(message)),
+                    ],
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: busy ? null : connect,
+                      child: Text(busy ? '연결 중…' : '로그인'),
+                    ),
+                  ],
+                ),
               ),
+            ],
+          ),
+          if (openChild != null) ...[
+            const SizedBox(height: 20),
+            IcareInsetGroup(
+              children: [
+                IcareInsetAction(
+                  icon: Icons.phone_android_rounded,
+                  title: '자녀 기기 연결',
+                  subtitle: '자녀 기기에서 가족 코드 입력하기',
+                  onTap: openChild,
+                ),
+              ],
             ),
-          if (error != null) Text(error!),
+          ],
+        ] else ...[
+          const _AccountSectionTitle('가족 연결'),
+          IcareInsetGroup(
+            children: [
+              IcareInsetAction(
+                icon: Icons.link_rounded,
+                title: '자녀 연결 코드 발급',
+                subtitle: '자녀 기기에 입력할 가족 코드',
+                onTap: busy ? null : inviteChild,
+              ),
+              if (openChild != null)
+                IcareInsetAction(
+                  icon: Icons.phone_android_rounded,
+                  title: '자녀 기기 연결',
+                  subtitle: '이 기기에서 자녀 화면 열기',
+                  onTap: openChild,
+                ),
+            ],
+          ),
+          if (error case final message?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(liveRegion: true, child: Text(message)),
+            ),
           if (widget.connection.billing case final billing?) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 22),
+            const _AccountSectionTitle('이용권'),
             BillingAccountCard(
               key: ValueKey(billing.sessionVersion),
               data: billing,
             ),
           ],
-          const SizedBox(height: 20),
-          Text('지원용 계정 ID', style: lettering(19, weight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          SelectableText(id),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              icon: const Icon(Icons.copy_outlined),
-              label: const Text('ID 복사'),
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: id));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('지원용 ID를 복사했어요.')),
-                  );
-                }
-              },
-            ),
+          const SizedBox(height: 22),
+          const _AccountSectionTitle('지원'),
+          IcareInsetGroup(
+            children: [
+              ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+                    ? AnimationStyle.noAnimation
+                    : null,
+                leading: const Icon(
+                  Icons.badge_outlined,
+                  size: 21,
+                  color: Palette.brand,
+                ),
+                title: Text(
+                  '지원용 계정 ID',
+                  style: lettering(16, weight: FontWeight.w700),
+                ),
+                expandedAlignment: Alignment.centerLeft,
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                children: [
+                  SelectableText(id),
+                  TextButton.icon(
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('ID 복사'),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: id));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('지원용 ID를 복사했어요.')),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ],
     );
   }
+}
+
+class _AccountSectionTitle extends StatelessWidget {
+  const _AccountSectionTitle(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 7),
+    child: Semantics(
+      header: true,
+      child: Text(label, style: lettering(17, weight: FontWeight.w700)),
+    ),
+  );
 }
 
 class ConnectedCommunity extends StatefulWidget {
@@ -790,6 +857,8 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         labelText: '제목, 작성자, 주제 검색',
+        filled: true,
+        fillColor: Palette.white,
         prefixIcon: const Icon(Icons.search_rounded),
         suffixIcon: _search.text.isEmpty
             ? null
@@ -826,54 +895,88 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
         itemBuilder: (context, index) {
           if (index > 0) {
             final post = shown[index - 1];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (index > 1) const Divider(height: 1, color: Palette.line),
-                CommunityListRow(
-                  title: post['title'] as String,
-                  byline: post['authorAlias'] as String,
-                  tags: _communityTags(post),
-                  authorBadge: BillingPlanId.parsePaidBadge(
-                    post['authorBadge'],
+            return Material(
+              color: Palette.white,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: BorderRadius.vertical(
+                top: index == 1 ? const Radius.circular(16) : Radius.zero,
+                bottom: index == shown.length
+                    ? const Radius.circular(16)
+                    : Radius.zero,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (index > 1)
+                    const Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: Palette.line,
+                    ),
+                  CommunityListRow(
+                    title: post['title'] as String,
+                    byline: post['authorAlias'] as String,
+                    tags: _communityTags(post),
+                    authorBadge: BillingPlanId.parsePaidBadge(
+                      post['authorBadge'],
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    onTap: () => open(post),
                   ),
-                  onTap: () => open(post),
-                ),
-              ],
+                ],
+              ),
             );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        '커뮤니티',
-                        style: lettering(28, weight: FontWeight.w800),
+              IcareScreenHeading(
+                '커뮤니티',
+                action: active
+                    ? Row(
+                        children: [
+                          if (_showSearch || all.length > 1)
+                            IconButton(
+                              tooltip: _showSearch ? '검색 닫기' : '글 검색',
+                              icon: Icon(
+                                _showSearch
+                                    ? Icons.close_rounded
+                                    : Icons.search_rounded,
+                              ),
+                              onPressed: _toggleSearch,
+                            ),
+                          IconButton(
+                            tooltip: _load.loading ? '새로고치는 중' : '새로고침',
+                            icon: const Icon(Icons.refresh_rounded),
+                            onPressed: _load.loading ? null : _refresh,
+                          ),
+                        ],
+                      )
+                    : null,
+              ),
+              if (active && _showSearch) _searchField(),
+              const SizedBox(height: 12),
+              if (shown.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Semantics(
+                    liveRegion: searching,
+                    child: Text(
+                      searching
+                          ? '검색 결과 ${shown.length}개'
+                          : '게시글 ${shown.length}개',
+                      style: lettering(
+                        14,
+                        color: Palette.muted,
+                        weight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  if (active && (_showSearch || all.length > 1))
-                    IconButton(
-                      tooltip: _showSearch ? '검색 닫기' : '글 검색',
-                      icon: Icon(
-                        _showSearch ? Icons.close : Icons.search_rounded,
-                      ),
-                      onPressed: _toggleSearch,
-                    ),
-                  if (active)
-                    IconButton(
-                      tooltip: _load.loading ? '새로고치는 중' : '새로고침',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: _load.loading ? null : _refresh,
-                    ),
-                ],
-              ),
-              if (active && _showSearch) _searchField(),
-              const SizedBox(height: 8),
+                ),
               if (!active)
                 _CommunityStatus(
                   '보호자 계정으로 로그인하면 커뮤니티 글을 읽을 수 있어요.',

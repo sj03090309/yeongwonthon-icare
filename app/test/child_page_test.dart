@@ -57,7 +57,7 @@ void main() {
     expect(find.text('가족 연결'), findsNothing);
     await tester.tap(find.text('가족 상태 다시 확인'));
     await tester.pumpAndSettle();
-    expect(find.text('가족이 연결되었어요.'), findsOneWidget);
+    expect(find.text('연결됨'), findsOneWidget);
   });
   testWidgets('child joins a family after reviewing the usage consent', (
     tester,
@@ -137,12 +137,15 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.ensureVisible(find.byType(CheckboxListTile));
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('가족 연결'));
     await tester.tap(find.text('가족 연결'));
     await tester.pumpAndSettle();
-    expect(find.text('가족이 연결되었어요.'), findsOneWidget);
+    expect(find.text('연결됨'), findsOneWidget);
     expect(find.textContaining('Android 기기에서 지원해요'), findsOneWidget);
+    await tester.ensureVisible(find.text('수집 동의 철회'));
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
@@ -152,6 +155,7 @@ void main() {
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);
+    await tester.ensureVisible(find.text('수집 동의 다시 설정'));
     await tester.tap(find.text('수집 동의 다시 설정'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
@@ -323,11 +327,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(uploaded, true);
       expect(find.text('이용 기록 보내는 중…'), findsOneWidget);
+      await tester.ensureVisible(find.text('수집 동의 철회'));
       await tester.tap(find.text('수집 동의 철회'));
       await tester.pumpAndSettle();
       expect(calls.last, 'withdrawActivityConsent');
       expect(find.text('이용 기록 보내기'), findsNothing);
       expect(find.text('동의 철회 요청 다시 보내기'), findsOneWidget);
+      await tester.ensureVisible(find.text('동의 철회 요청 다시 보내기'));
       await tester.tap(find.text('동의 철회 요청 다시 보내기'));
       await tester.pumpAndSettle();
       expect(find.text('수집 동의를 철회했어요.'), findsOneWidget);

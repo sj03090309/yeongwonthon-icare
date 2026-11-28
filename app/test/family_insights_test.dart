@@ -72,6 +72,14 @@ void main() {
                     'category': '학습',
                     'durationMs': 0,
                   },
+                  {
+                    'localDate': DateTime.parse(r.url.queryParameters['to']!)
+                        .subtract(const Duration(days: 2))
+                        .toIso8601String()
+                        .substring(0, 10),
+                    'appKey': '시간 미확인 앱',
+                    'durationMs': null,
+                  },
                 ],
               };
             } else {
@@ -141,7 +149,12 @@ void main() {
     await tester.pumpWidget(screen(true));
     await tester.pumpAndSettle();
     expect(find.text('1분 24초'), findsOneWidget);
-    expect(find.textContaining('기록 2일'), findsOneWidget);
+    expect(find.textContaining('기록 3일'), findsOneWidget);
+    expect(find.text('기록일 평균'), findsOneWidget);
+    expect(find.text('42초'), findsOneWidget);
+    expect(find.text('시간이 확인된 2일 기준'), findsOneWidget);
+    expect(find.text('가장 길게 이용한 날'), findsOneWidget);
+    expect(find.text('날짜별 기록 보기'), findsOneWidget);
     expect(find.text('읽기'), findsNothing);
     final usage = reads.last;
     await tester.tap(find.text('최근 7일 이용 기록'));
@@ -187,7 +200,14 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     pending.complete();
     await tester.pumpAndSettle();
-    expect(find.textContaining('공유에 동의해야'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.semanticsLabel ?? widget.data ?? '').contains('공유에 동의해야'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('1분 24초'), findsNothing);
   });
 }

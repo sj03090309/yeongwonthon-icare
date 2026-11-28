@@ -73,7 +73,15 @@ void main() {
         expect(find.text('아직 연결된 자녀가 없어요.'), findsOneWidget);
       } else {
         expect(connection.supportId, isNull);
-        expect(find.textContaining('로그인하면 연결한 자녀'), findsOneWidget);
+        expect(find.text('내 정보에서 로그인'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.semanticsLabel?.startsWith('로그인하면 연결한 자녀') ?? false),
+          ),
+          findsOneWidget,
+        );
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
         expect(saved['token'], status == 401 ? isNull : 'saved');
         expect(saved['device'], 'ab' * 32);

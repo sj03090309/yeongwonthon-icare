@@ -87,6 +87,7 @@ class _ParentHomeState extends State<ParentHome>
     childId: selectedChild,
     selectChild: (id) => setState(() => selectedChild = id),
     openAccount: () => selectTab(3),
+    openAnalysis: () => selectTab(1),
   );
 
   @override
@@ -234,7 +235,7 @@ class _ParentHomeState extends State<ParentHome>
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
-        Text(title, style: lettering(28, weight: FontWeight.w800)),
+        IcareScreenHeading(title),
         const SizedBox(height: 4),
         Text(
           index == 1 ? '예시 데이터 · $refreshedAt' : '예시 데이터',
