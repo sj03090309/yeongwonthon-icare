@@ -76,11 +76,31 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                 break;
             case "getCollectionPeriods": {
                 ZoneId zone = ZoneId.systemDefault();
+                Instant now = Instant.now();
+                Object maxValue = call.argument("maxUtcMs");
+                if (maxValue != null) {
+                    if (!(maxValue instanceof Number) || ((Number) maxValue).longValue() < 0) {
+                        result.error("INVALID_RANGE", null, null);
+                        break;
+                    }
+                    Instant bound = Instant.ofEpochMilli(((Number) maxValue).longValue());
+                    if (bound.isBefore(now)) {
+                        if (!bound.atZone(zone).toLocalDate().equals(now.atZone(zone).toLocalDate())) {
+                            result.error("CLOCK_MISMATCH", null, null);
+                            break;
+                        }
+                        now = bound;
+                    }
+                }
                 List<Map<String, Object>> periods = new ArrayList<>();
-                for (CollectionPeriods.Period period : CollectionPeriods.recentDays(Instant.now(), zone)) {
+                for (CollectionPeriods.Period period : CollectionPeriods.recentDays(now, zone)) {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("fromUtcMs", period.from.toEpochMilli());
                     item.put("toUtcMs", period.to.toEpochMilli());
+                    if (period.comparisonTo != null) {
+                        item.put("comparisonToUtcMs", period.comparisonTo.toEpochMilli());
+                        item.put("comparisonUntil", period.comparisonUntil);
+                    }
                     periods.add(item);
                 }
                 Map<String, Object> response = new LinkedHashMap<>();

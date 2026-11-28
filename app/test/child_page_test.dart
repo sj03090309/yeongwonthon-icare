@@ -177,11 +177,19 @@ void main() {
               case 'getCapabilities':
                 return {'usageQuerySupported': true, 'usageAccess': true};
               case 'getCollectionPeriods':
+                if (serverTime < dayStart) {
+                  throw PlatformException(code: 'CLOCK_MISMATCH');
+                }
                 return {
                   'status': 'ok',
                   'timeZone': 'UTC',
                   'periods': [
-                    {'fromUtcMs': dayStart, 'toUtcMs': deviceEnd},
+                    {
+                      'fromUtcMs': dayStart,
+                      'toUtcMs': (serverTime ~/ 60000) * 60000,
+                      'comparisonToUtcMs': (serverTime ~/ 60000) * 60000,
+                      'comparisonUntil': '11:59',
+                    },
                   ],
                 };
               case 'prepareActivityUpload':
@@ -193,13 +201,25 @@ void main() {
                 expect(call.arguments['fromUtcMs'], dayStart);
                 expect(
                   to,
-                  allOf(greaterThanOrEqualTo(serverTime), lessThan(deviceEnd)),
+                  allOf(lessThanOrEqualTo(serverTime), lessThan(deviceEnd)),
                 );
                 queriedEnd = to;
                 return {
                   'status': 'ok',
                   'quality': 'partial',
+                  'period': {
+                    'fromUtcMs': call.arguments['fromUtcMs'],
+                    'toUtcMs': to,
+                    'timeZone': 'UTC',
+                  },
                   'rows': [
+                    {
+                      'localDate': '2026-11-28',
+                      'appId': 'com.roblox.client',
+                      'durationMs': 1000,
+                      'nightDurationMs': 0,
+                      'timeBands': {'morning': 1000},
+                    },
                     {
                       'localDate': DateTime.fromMillisecondsSinceEpoch(
                         to,
@@ -207,6 +227,8 @@ void main() {
                       ).toIso8601String().substring(0, 10),
                       'appId': 'private.example.package',
                       'durationMs': 1000,
+                      'nightDurationMs': 0,
+                      'timeBands': {'morning': 1000},
                     },
                   ],
                 };
@@ -223,12 +245,26 @@ void main() {
                 expect(payload, isNot(contains('private.example.package')));
                 final batch = jsonDecode(payload) as Map;
                 expect(batch['source'], 'live');
-                expect((batch['usage'] as List).single['category'], 'other');
+
+                final usage = batch['usage'] as List;
+                final known = usage.singleWhere(
+                  (row) => row['appKey'] == 'roblox',
+                );
+                expect(known['category'], 'game');
+                expect(known['comparison']['until'], '11:59');
+                expect(known['comparison']['durationMs'], 1000);
+                expect(
+                  usage
+                      .singleWhere((row) => row['category'] == 'other')
+                      .containsKey('appKey'),
+                  false,
+                );
                 expect(
                   DateTime.parse(batch['period']['to'] as String)
                       .millisecondsSinceEpoch,
                   queriedEnd,
                 );
+
                 uploaded = true;
                 return sending.future;
               case 'withdrawActivityConsent':

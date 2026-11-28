@@ -78,6 +78,10 @@ func reportInputs(rows []usageRow) []storedUsage {
 }
 
 func buildReport(rows, history []usageRow, source string, end time.Time) report {
+	return buildReportForDay(rows, history, source, end, false)
+}
+
+func buildReportForDay(rows, history []usageRow, source string, end time.Time, historical bool) report {
 	type group struct {
 		key, category   string
 		total, sessions int64
@@ -165,6 +169,7 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 	firstComparisonDay := end.AddDate(0, 0, -7).Format("2006-01-02")
 	lastComparisonDay := end.Format("2006-01-02")
 	comparisonReady := true
+	partialComparison := false
 	comparisonDays := map[string]bool{}
 	cutoff, timeZone := "", ""
 	baselineZone := ""
@@ -181,7 +186,10 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 			consistentZone = false
 		}
 		c := row.Comparison
-		if row.Quality != "complete" || c == nil || c.DurationMs == nil || c.NightDurationMs == nil || c.TimeBands == nil || row.timeZone == "" {
+		if row.Quality != "complete" {
+			partialComparison = true
+		}
+		if (row.Quality != "complete" && row.Quality != "partial" && row.Quality != "estimated") || c == nil || c.DurationMs == nil || c.NightDurationMs == nil || c.TimeBands == nil || row.timeZone == "" {
 			comparisonReady = false
 			continue
 		}
@@ -209,7 +217,7 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 		if comparisonReady && row.LocalDate >= firstComparisonDay && row.LocalDate <= lastComparisonDay {
 			duration, nightDuration, timeBands = row.Comparison.DurationMs, row.Comparison.NightDurationMs, row.Comparison.TimeBands
 		}
-		if (!row.fullDay && !comparisonReady) || row.Quality != "complete" || nightDuration == nil || timeBands == nil {
+		if (!row.fullDay && !comparisonReady) || (!comparisonReady && row.Quality != "complete" && !(historical && (row.Quality == "partial" || row.Quality == "estimated"))) || nightDuration == nil || timeBands == nil {
 			incomplete[row.LocalDate] = true
 		}
 		complete[row.LocalDate] = true
@@ -286,7 +294,27 @@ func buildReport(rows, history []usageRow, source string, end time.Time) report 
 			}
 		}
 	}
-	return report{Status: status, Source: source, GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano), AnalysisMode: "rule_based", ModelStatus: "unavailable", Coverage: map[string]any{"days": len(days), "quality": "limited"}, Interests: interests, Situation: map[string]any{"kind": kind, "icon": "neutral", "evidenceIds": situationEvidence, "message": situationMessage(kind)}, Actions: actions, RelatedTopics: []string{}, Limits: []string{"앱 이용 통계만으로 실제 활동이나 감정을 확정할 수 없습니다.", "변화 분석은 관측 범위와 품질에 영향을 받습니다."}, modelComparison: modelComparison}
+	if kind == "insufficient_baseline" && !historical {
+		previous := end.AddDate(0, 0, -1)
+		fallback := buildReportForDay(rows, history, source, previous, true)
+		if fallback.Situation["kind"] != "insufficient_baseline" {
+			return fallback
+		}
+	}
+	message := situationMessage(kind)
+	observation := "unavailable"
+	if kind != "insufficient_baseline" {
+		observation = "complete"
+	}
+	if (comparisonReady || historical) && partialComparison && kind != "insufficient_baseline" {
+		observation = "partial"
+		if historical {
+			message = "어제까지 기록된 부분 관측을 하루 단위로 비교했어요. 실제 변화와 다를 수 있어요. " + message
+		} else {
+			message = "부분 관측된 기록의 같은 시간대 비교입니다. 실제 변화와 다를 수 있어요. " + message
+		}
+	}
+	return report{Status: status, Source: source, GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano), AnalysisMode: "rule_based", ModelStatus: "unavailable", Coverage: map[string]any{"days": len(days), "quality": "limited"}, Interests: interests, Situation: map[string]any{"kind": kind, "icon": "neutral", "evidenceIds": situationEvidence, "message": message, "observation": observation, "comparisonDate": today}, Actions: actions, RelatedTopics: []string{}, Limits: []string{"앱 이용 통계만으로 실제 활동이나 감정을 확정할 수 없습니다.", "변화 분석은 관측 범위와 품질에 영향을 받습니다."}, modelComparison: modelComparison}
 }
 
 func situationMessage(kind string) string {
@@ -393,7 +421,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	history, err := loadRows(tx, r, child, body.Source, end.AddDate(0, 0, -7).Format("2006-01-02"), body.Period.To)
+	history, err := loadRows(tx, r, child, body.Source, end.AddDate(0, 0, -8).Format("2006-01-02"), body.Period.To)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return

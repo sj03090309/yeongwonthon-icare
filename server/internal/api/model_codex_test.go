@@ -183,3 +183,14 @@ exit 1
 	reportWithFallback()
 	assertAttempts(2)
 }
+
+func TestCodexQuestionsForNewPublicTopicsUseCategory(t *testing.T) {
+	a := &CodexAnalyzer{questions: map[string]string{"\uAC8C\uC784": "question?"}}
+	input := ModelInput{primaryTopic: "\uB85C\uBE14\uB85D\uC2A4", Observations: []ModelObservation{
+		{Topic: "\uB85C\uBE14\uB85D\uC2A4", Category: "\uAC8C\uC784", EvidenceID: "e1"},
+	}}
+	result, err := a.Analyze(context.Background(), input)
+	if err != nil || len(result.Actions) != 1 || result.Actions[0].Title != "question?" || result.Actions[0].EvidenceIDs[0] != "e1" {
+		t.Fatalf("category question: %+v %v", result, err)
+	}
+}

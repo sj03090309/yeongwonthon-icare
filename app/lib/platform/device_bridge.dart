@@ -53,9 +53,10 @@ class DeviceBridge {
     {'enabled': false, 'pendingBatches': 0, 'lastError': 'UNSUPPORTED'},
   );
 
-  Future<Map<String, dynamic>> getCollectionPeriods() => _invoke(
+  Future<Map<String, dynamic>> getCollectionPeriods({int? maxUtcMs}) => _invoke(
     'getCollectionPeriods',
     {'status': 'unsupported', 'periods': <dynamic>[]},
+    maxUtcMs == null ? null : {'maxUtcMs': maxUtcMs},
   );
 
   Future<String?> prepareActivityUpload(String scope) async {
