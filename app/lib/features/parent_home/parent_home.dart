@@ -1,7 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
 import 'community_connection.dart';
+import 'connected_parent.dart';
+import 'parent_data.dart';
+import 'session_store.dart';
 import 'community_post_page.dart';
 import 'home_designs.dart';
 import 'parent_tab_bar.dart';
@@ -15,21 +21,47 @@ class ParentHome extends StatefulWidget {
 class _ParentHomeState extends State<ParentHome> {
   int tab = 0;
   static const apiBase = String.fromEnvironment('ICARE_API_BASE_URL');
+  static const dataSource = String.fromEnvironment(
+    'ICARE_DATA_SOURCE',
+    defaultValue: 'live',
+  );
   late final CommunityConnection? community;
+  late final ParentData? parentData;
 
   @override
   void initState() {
     super.initState();
     community = apiBase.isEmpty
         ? null
-        : (CommunityConnection(apiBase)..addListener(accountChanged));
+        : (CommunityConnection(
+            apiBase,
+            sessionStore:
+                !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                ? SecureSessionStore(apiBase)
+                : null,
+          )..addListener(accountChanged));
+    parentData = community == null
+        ? null
+        : ParentData(
+            community!,
+            source: dataSource == 'synthetic' ? 'synthetic' : 'live',
+          );
+    if (community != null) unawaited(community!.restore());
   }
 
-  void accountChanged() => setState(() {});
+  void accountChanged() {
+    setState(() {});
+    if (community?.supportId == null) {
+      parentData?.clear();
+    } else {
+      parentData?.refresh();
+    }
+  }
 
   @override
   void dispose() {
     community?.removeListener(accountChanged);
+    parentData?.dispose();
     community?.dispose();
     super.dispose();
   }
@@ -108,6 +140,13 @@ class _ParentHomeState extends State<ParentHome> {
   Widget secondaryTab(BuildContext context, int index) {
     final connection = community;
     if (connection != null) {
+      if (index == 1) {
+        return ConnectedParent(
+          data: parentData!,
+          analysis: true,
+          openAccount: () => setState(() => tab = 3),
+        );
+      }
       if (index == 2) {
         return ConnectedCommunity(
           connection: connection,
@@ -181,7 +220,14 @@ class _ParentHomeState extends State<ParentHome> {
             child: IndexedStack(
               index: tab,
               children: [
-                HomeBody(onTopic: showTopic),
+                if (parentData == null)
+                  HomeBody(onTopic: showTopic)
+                else
+                  ConnectedParent(
+                    data: parentData!,
+                    analysis: false,
+                    openAccount: () => setState(() => tab = 3),
+                  ),
                 for (var i = 1; i < ParentTabBar.tabs.length; i++)
                   Builder(builder: (context) => secondaryTab(context, i)),
               ],

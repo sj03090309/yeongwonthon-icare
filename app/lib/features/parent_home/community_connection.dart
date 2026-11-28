@@ -8,19 +8,54 @@ import 'package:material_ui/material_ui.dart';
 
 import 'community_post_page.dart';
 import 'design.dart';
+import 'session_store.dart';
 
 typedef _Json = Map<String, dynamic>;
 
 class CommunityConnection extends ChangeNotifier {
-  CommunityConnection(String baseUrl, {http.Client? client})
+  CommunityConnection(String baseUrl, {http.Client? client, this.sessionStore})
     : base = Uri.base.resolve(baseUrl),
       _client = client ?? http.Client();
 
   final Uri base;
   final http.Client _client;
-  final _deviceKey = _testDeviceKey();
+  final SessionStore? sessionStore;
+  String _deviceKey = _testDeviceKey();
   String? _token, supportId;
   bool _closed = false;
+  Future<void>? _restoration;
+
+  Future<Map<String, dynamic>> get(String path) => _request(path);
+  Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
+      _request(path, body: body, method: 'PUT');
+
+  Future<void> restore() => _restoration ??= _restore();
+
+  Future<void> _restore() async {
+    try {
+      final stored = await sessionStore?.read();
+      if (stored == null || _closed) return;
+      final saved = jsonDecode(stored) as Map<String, dynamic>;
+      final device = saved['device'];
+      if (device is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(device)) {
+        _deviceKey = device;
+      }
+      final token = saved['token'];
+      if (token is! String || token.isEmpty) return;
+      _token = token;
+      final me = await _request('me');
+      if (_closed) return;
+      if (me['role'] != 'parent' || me['id'] is! String) {
+        _token = null;
+        return;
+      }
+      supportId = me['id'] as String;
+      notifyListeners();
+    } catch (_) {
+      // A network failure does not erase a potentially valid stored session.
+      _token = null;
+    }
+  }
 
   static String _testDeviceKey() {
     final random = Random.secure();
@@ -30,7 +65,11 @@ class CommunityConnection extends ChangeNotifier {
     ).join();
   }
 
-  Future<_Json> _request(String path, {_Json? body}) async {
+  Future<_Json> _request(
+    String path, {
+    _Json? body,
+    String method = 'POST',
+  }) async {
     final uri = base.resolve('/v1/$path');
     final session = _token;
     final headers = {
@@ -42,6 +81,8 @@ class CommunityConnection extends ChangeNotifier {
       reply =
           await (body == null
                   ? _client.get(uri, headers: headers)
+                  : method == 'PUT'
+                  ? _client.put(uri, headers: headers, body: jsonEncode(body))
                   : _client.post(uri, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 15));
     } on TimeoutException {
@@ -53,11 +94,30 @@ class CommunityConnection extends ChangeNotifier {
       if (!_closed && session == _token) {
         _token = null;
         supportId = null;
+        if (sessionStore != null) {
+          try {
+            await sessionStore!.write(jsonEncode({'device': _deviceKey}));
+          } catch (_) {
+            // Always clear the in-memory session even if secure storage fails.
+          }
+        }
         notifyListeners();
       }
       throw const _CommunityError('세션이 만료되었어요. 내 정보에서 다시 로그인하세요.');
     }
     if (reply.statusCode != 200) {
+      if (reply.statusCode == 403) {
+        try {
+          final body = jsonDecode(utf8.decode(reply.bodyBytes));
+          if (body is Map &&
+              body['error'] is Map &&
+              (body['error'] as Map)['code'] == 'CONSENT_REQUIRED') {
+            throw const _CommunityError('수집 동의가 필요하거나 철회되었어요.');
+          }
+        } on FormatException {
+          // Preserve the generic response for a non-JSON error body.
+        }
+      }
       throw _CommunityError(switch (reply.statusCode) {
         401 => '테스트 접속 코드를 확인해 주세요.',
         403 => '이 계정으로 현재 이용할 수 없어요.',
@@ -70,6 +130,8 @@ class CommunityConnection extends ChangeNotifier {
   }
 
   Future<void> signIn(String code) async {
+    await _restoration;
+    if (_closed) return;
     final result = await _request(
       'sessions/demo',
       body: {
@@ -81,6 +143,10 @@ class CommunityConnection extends ChangeNotifier {
     if (_closed) return;
     _token = result['token'] as String;
     supportId = result['user']['id'] as String;
+    await sessionStore?.write(
+      jsonEncode({'token': _token, 'device': _deviceKey}),
+    );
+    if (_closed) return;
     notifyListeners();
   }
 
