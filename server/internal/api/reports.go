@@ -416,10 +416,18 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 	}
 	result := buildReport(rows, history, body.Source, end)
 	result.Period = map[string]string{"from": body.Period.From, "to": body.Period.To}
-	// Reusing generic questions does not make an external request.
 	codex, _ := s.config.Analyzer.(*CodexAnalyzer)
-	callModel := len(result.Interests) > 0 && codex != nil && codex.hasQuestions()
-	if !callModel && s.config.Analyzer != nil && len(result.Interests) > 0 {
+	hasInterests := len(result.Interests) > 0
+	callModel := false
+	if hasInterests && codex != nil {
+		ready, coolingDown := codex.questionState()
+		// A warm bank needs neither an external call nor a family quota slot.
+		callModel = ready
+		if coolingDown {
+			result.ModelStatus = "error"
+		}
+	}
+	if hasInterests && s.config.Analyzer != nil && !callModel && result.ModelStatus != "error" {
 		var family string
 		err = tx.QueryRowContext(r.Context(), "SELECT family_id FROM family_members WHERE user_id=?", child).Scan(&family)
 		if err != nil {

@@ -36,12 +36,18 @@ func TestCodexAnalyzerRequiresOptInAndLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("ICARE_CODEX_BIN", execPath)
-	t.Setenv("ICARE_CODEX_MODEL", "test-model")
-	if err := configureAnalyzer("[::1]:8000", &config); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := config.Analyzer.(*api.CodexAnalyzer); !ok || config.ModelName != "codex-questions-v1/test-model" {
-		t.Fatalf("unexpected analyzer: %T (%q)", config.Analyzer, config.ModelName)
+	for _, test := range []struct{ override, model string }{
+		{"", "gpt-6.2-sol"},
+		{" test-model ", "test-model"},
+	} {
+		t.Setenv("ICARE_CODEX_MODEL", test.override)
+		if err := configureAnalyzer("[::1]:8000", &config); err != nil {
+			t.Fatal(err)
+		}
+		if analyzer, ok := config.Analyzer.(*api.CodexAnalyzer); !ok ||
+			analyzer.Model() != test.model || config.ModelName != "codex-questions-v2/"+test.model {
+			t.Fatalf("unexpected analyzer: %T (%q)", config.Analyzer, config.ModelName)
+		}
 	}
 }
 

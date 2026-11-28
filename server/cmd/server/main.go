@@ -38,12 +38,12 @@ func configureAnalyzer(addr string, config *api.Config) error {
 		if err != nil || !net.ParseIP(host).IsLoopback() {
 			return errors.New("ICARE_AI_PROVIDER=codex requires a loopback listen address such as 127.0.0.1:8000")
 		}
-		model := os.Getenv("ICARE_CODEX_MODEL")
-		config.Analyzer, err = api.NewCodexAnalyzer(os.Getenv("ICARE_CODEX_BIN"), model)
+		analyzer, err := api.NewCodexAnalyzer(os.Getenv("ICARE_CODEX_BIN"), os.Getenv("ICARE_CODEX_MODEL"))
 		if err != nil {
 			return err
 		}
-		config.ModelName = "codex-questions-v1/" + model
+		config.Analyzer = analyzer
+		config.ModelName = "codex-questions-v2/" + analyzer.Model()
 		return nil
 	default:
 		return errors.New("ICARE_AI_PROVIDER must be rule_based or codex")

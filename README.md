@@ -4,7 +4,7 @@
 
 [부모 앱 실행 방법](app/README.md) · [부모 화면 결정 기록](https://github.com/coding-pelican/yeongwonthon-icare-docs/blob/ff67abf73542de684e8c1fdd6a442a43222200eb/docs/02_Product_Requirements.md#부모-android-화면-결정-기록) · [초기 세 시안 비교](demo/parent-home/comparison.png)
 
-로컬 개발에서는 ChatGPT에 로그인한 Codex CLI로 부모 홈의 대화 질문을 생성할 수 있습니다. [Codex 실행 방법](server/README.md#로컬-codex-연동)
+로컬 개발에서는 ChatGPT에 로그인한 Codex CLI로 부모 홈의 대화 질문을 생성할 수 있습니다. 관심사 순위와 관측 범위, 이용 기록 요약은 아이케어에서 계산합니다. [Codex 실행 방법](server/README.md#로컬-codex-연동)
 
 ## 관리자 웹
 
