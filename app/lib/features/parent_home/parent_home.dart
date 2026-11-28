@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../child/child_connection_page.dart';
 import 'design.dart';
 import 'community_connection.dart';
 import 'connected_parent.dart';
@@ -187,7 +188,29 @@ class _ParentHomeState extends State<ParentHome>
           openAccount: () => selectTab(3),
         );
       }
-      if (index == 3) return ParentAccount(connection: connection);
+      if (index == 3) {
+        return ParentAccount(
+          connection: connection,
+          openChild: () {
+            final child = CommunityConnection(
+              apiBase,
+              role: 'child',
+              sessionStore:
+                  !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                  ? SecureSessionStore('$apiBase#child')
+                  : null,
+            );
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => ChildConnectionPage(
+                  connection: child,
+                  disposeConnection: true,
+                ),
+              ),
+            );
+          },
+        );
+      }
     }
     final title = ParentTabBar.tabs[index].label!;
     return ListView(

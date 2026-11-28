@@ -13,13 +13,19 @@ import 'session_store.dart';
 typedef _Json = Map<String, dynamic>;
 
 class CommunityConnection extends ChangeNotifier {
-  CommunityConnection(String baseUrl, {http.Client? client, this.sessionStore})
-    : base = Uri.base.resolve(baseUrl),
-      _client = client ?? http.Client();
+  CommunityConnection(
+    String baseUrl, {
+    http.Client? client,
+    this.sessionStore,
+    this.role = 'parent',
+  }) : assert(role == 'parent' || role == 'child'),
+       base = Uri.base.resolve(baseUrl),
+       _client = client ?? http.Client();
 
   final Uri base;
   final http.Client _client;
   final SessionStore? sessionStore;
+  final String role;
   String _deviceKey = _testDeviceKey();
   String? _token, supportId;
   bool _closed = false;
@@ -30,6 +36,14 @@ class CommunityConnection extends ChangeNotifier {
       _request(path, body: body);
   Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) =>
       _request(path, body: body, method: 'PUT');
+  Future<Map<String, dynamic>> joinFamily(
+    String code, {
+    required bool usageConsent,
+  }) => post('families/join', {
+    'code': code,
+    'consentVersion': 'v1',
+    'scopes': usageConsent ? ['usage'] : <String>[],
+  });
 
   Future<void> restore() => _restoration ??= _restore();
 
@@ -47,7 +61,7 @@ class CommunityConnection extends ChangeNotifier {
       _token = token;
       final me = await _request('me');
       if (_closed) return;
-      if (me['role'] != 'parent' || me['id'] is! String) {
+      if (me['role'] != role || me['id'] is! String) {
         _token = null;
         return;
       }
@@ -137,7 +151,7 @@ class CommunityConnection extends ChangeNotifier {
     final result = await _request(
       'sessions/demo',
       body: {
-        'role': 'parent',
+        'role': role,
         'demo_access_code': code,
         'device_credential': _deviceKey,
       },
@@ -168,8 +182,9 @@ class _CommunityError implements Exception {
 }
 
 class ParentAccount extends StatefulWidget {
-  const ParentAccount({super.key, required this.connection});
+  const ParentAccount({super.key, required this.connection, this.openChild});
   final CommunityConnection connection;
+  final VoidCallback? openChild;
   @override
   State<ParentAccount> createState() => _ParentAccountState();
 }
@@ -289,6 +304,13 @@ class _ParentAccountState extends State<ParentAccount> {
                 }
               },
             ),
+          ),
+        ],
+        if (widget.openChild != null) ...[
+          const SizedBox(height: 20),
+          OutlinedButton(
+            onPressed: widget.openChild,
+            child: const Text('자녀 기기 연결'),
           ),
         ],
       ],
