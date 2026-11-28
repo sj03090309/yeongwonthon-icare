@@ -21,7 +21,7 @@ void main() {
     store = Store(dbPath, schema);
     api = AdminApi(
       store,
-      demo: false,
+      mode: ConsoleMode.live,
       username: 'operator',
       password: 'test-only-value',
     );
@@ -67,7 +67,7 @@ void main() {
   Future<Json> payload(Response r) async =>
       jsonDecode(await r.readAsString()) as Json;
   test('운영자 세션, 출처, 만료와 로그아웃이 모든 운영 경로에 적용된다', () async {
-    configureDataMode(store, false);
+    configureDataMode(store, ConsoleMode.live);
     expect((await req('POST', 'demo-session', body: {})).statusCode, 404);
     for (final path in ['overview', 'users', 'moderation']) {
       expect(
@@ -112,7 +112,7 @@ void main() {
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
     api = AdminApi(
       store,
-      demo: false,
+      mode: ConsoleMode.live,
       username: 'operator',
       password: 'test-only-value',
       totpKey: decodeTotp(secret),
@@ -140,7 +140,7 @@ void main() {
     expect(reply.headers['set-cookie'], contains('; Secure'));
   });
   test('Android 세션 해지, 재전송, 복구, 낡은 요청과 개인정보 최소 조회', () async {
-    configureDataMode(store, true);
+    configureDataMode(store, ConsoleMode.demo);
     final cookie = await login(), id = 'IC-10001';
     store.db.execute('INSERT INTO sessions VALUES(?,?,?,NULL)', [
       sha256.convert(utf8.encode('mobile')).toString(),
@@ -218,7 +218,7 @@ void main() {
     expect(store.history('member', id), hasLength(2));
   });
   test('신고 결정과 게시 상태는 한 번만 저장되며 서로 다른 두 결정은 충돌한다', () async {
-    configureDataMode(store, true);
+    configureDataMode(store, ConsoleMode.demo);
     final cookie = await login();
     final initial = await payload(
       await req(
@@ -277,8 +277,26 @@ void main() {
     );
     expect(store.caseDetail(keep)['hidden'], 0);
   });
+  test('로컬 작업 공간은 빈 회원 목록에서 시작하고 운영 DB와 분리한다', () async {
+    configureDataMode(store, ConsoleMode.local);
+    api = AdminApi(store, mode: ConsoleMode.local);
+    final response = await req('POST', 'demo-session', body: {});
+    final session = await payload(response);
+    expect(session['operator'], '로컬 운영자');
+    expect(session['local'], true);
+    expect(session['demo'], false);
+    final cookie = response.headers['set-cookie']!.split(';').first;
+    final overview = await payload(
+      await req('GET', 'overview', cookie: cookie),
+    );
+    expect(overview['members'], 0);
+    expect(overview['attempts'], 0);
+    configureDataMode(store, ConsoleMode.local);
+    expect(() => configureDataMode(store, ConsoleMode.demo), throwsStateError);
+    expect(() => configureDataMode(store, ConsoleMode.live), throwsStateError);
+  });
   test('실기기, 합성, 출처 미확인 집계 및 시연 DB 격리', () {
-    configureDataMode(store, true);
+    configureDataMode(store, ConsoleMode.demo);
     final live = store.overview(7, 'live'),
         demo = store.overview(7, 'synthetic');
     expect(live['attempts'], 0);
@@ -294,12 +312,12 @@ void main() {
     expect(store.overview(7, 'unknown')['uploadErrors'], 1);
     expect(store.overview(7, 'live')['uploadErrors'], 0);
     final prev = store.count('SELECT count(*) FROM users');
-    configureDataMode(store, true);
+    configureDataMode(store, ConsoleMode.demo);
     expect(store.count('SELECT count(*) FROM users'), prev);
-    expect(() => configureDataMode(store, false), throwsStateError);
+    expect(() => configureDataMode(store, ConsoleMode.live), throwsStateError);
   });
   test('첫 검토 대상과 미처리 목록은 같은 접수 순서를 사용한다', () {
-    configureDataMode(store, true);
+    configureDataMode(store, ConsoleMode.demo);
     List<String> ids(Json result, String key) =>
         (result[key] as List).map((r) => r['id'] as String).toList();
     final queue = ids(store.overview(7, 'synthetic'), 'reviewQueue');

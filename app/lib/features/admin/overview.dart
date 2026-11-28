@@ -29,7 +29,7 @@ class _OverviewState extends State<Overview> {
   String? error;
   late String source;
   String days = '7';
-  bool busy = true, errorsExpanded = false;
+  bool busy = true, errorsExpanded = false, daysExpanded = false;
   int sequence = 0;
   @override
   void initState() {
@@ -542,40 +542,124 @@ class _OverviewState extends State<Overview> {
     );
   }
 
-  Widget _activity(Json d) => Panel(
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const BlockTitle('서비스 활동'),
-        const SizedBox(height: 4),
-        Text('최근 $days일 · ${sourceLabels[source]}', style: font(12, c: muted)),
-        const SizedBox(height: 15),
-        Row(
-          children: [
-            Expanded(
-              child: _figure(
-                '통계 수신',
-                d['attempts'] - d['uploadErrors'],
-                '건',
-                accent,
+  Widget _activity(Json d) {
+    final series = records(d['series']);
+    final received = (d['attempts'] as int) - (d['uploadErrors'] as int);
+    return Panel(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const BlockTitle('서비스 활동'),
+          const SizedBox(height: 4),
+          Text(
+            '최근 $days일 · ${sourceLabels[source]}',
+            style: font(12, c: muted),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _figure('통계 수신', received, '건', accent),
+                    Text(
+                      '최근 수신  ${timeText(d['lastUpload'])}',
+                      style: font(11.5, c: muted),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _figure('리포트 완료', d['completed'], '건', chartSecondary),
+                    Text(
+                      '최근 완료  ${timeText(d['lastReport'])}',
+                      style: font(11.5, c: muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Trend(series),
+          const Divider(height: 25, color: line),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              Text(
+                '현재 분석 대기  ${numText(d['reportPending'])}건',
+                style: font(12, w: FontWeight.w600),
+              ),
+              Text(
+                '입력 부족  ${numText(d['insufficient'])}건',
+                style: font(12, c: muted),
+              ),
+              Text(
+                '생성 제한  ${numText(d['limited'])}건',
+                style: font(12, c: muted),
+              ),
+              Text(
+                '규칙 기반 완료  ${numText(d['rules'])}건',
+                style: font(12, c: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextAction(
+              daysExpanded ? '일별 내역 접기' : '일별 내역 보기',
+              () => setState(() => daysExpanded = !daysExpanded),
+              icon: daysExpanded ? Icons.expand_less : Icons.expand_more,
             ),
-            Expanded(
-              child: _figure('리포트 완료', d['completed'], '건', chartSecondary),
+          ),
+          if (daysExpanded)
+            Table(
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              columnWidths: const {0: FlexColumnWidth(1.65)},
+              border: const TableBorder(
+                horizontalInside: BorderSide(color: line),
+              ),
+              children: [
+                _activityRow(['날짜', '수신', '완료', '오류'], header: true),
+                for (final day in series.reversed)
+                  _activityRow([
+                    dayText(day['day']),
+                    numText(day['uploads']),
+                    numText(day['reports']),
+                    numText(day['errors']),
+                  ]),
+              ],
             ),
-          ],
+        ],
+      ),
+    );
+  }
+
+  TableRow _activityRow(List<String> cells, {bool header = false}) => TableRow(
+    children: [
+      for (var i = 0; i < cells.length; i++)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Text(
+            cells[i],
+            textAlign: i == 0 ? TextAlign.start : TextAlign.end,
+            style: font(
+              12,
+              c: header ? muted : ink,
+              w: header ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
         ),
-        const SizedBox(height: 9),
-        Trend(records(d['series'])),
-        const SizedBox(height: 8),
-        Text(
-          '입력 부족 ${d['insufficient']}건  ·  분석 대기 ${d['reportPending']}건  ·  규칙 기반 완료 ${d['rules']}건',
-          style: font(11, c: muted),
-        ),
-        Text('최근 수신  ${timeText(d['lastUpload'])}', style: font(11, c: muted)),
-      ],
-    ),
+    ],
   );
 
   Widget _figure(String label, int n, String unit, Color color) => Column(
@@ -615,6 +699,44 @@ class _OverviewState extends State<Overview> {
     ],
   );
 
+  Widget _roleLine(String role, int count, int total, Color color) {
+    final share = total == 0 ? 0.0 : count / total;
+    final percent = total == 0 ? '—' : '${(share * 100).toStringAsFixed(1)}%';
+    return Semantics(
+      label: '$role ${numText(count)}명, 전체 회원 비율 $percent',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 42,
+            child: Text(role, style: font(13, w: FontWeight.w700)),
+          ),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: share,
+                minHeight: 7,
+                color: color,
+                backgroundColor: track,
+              ),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text('${numText(count)}명', style: font(13, w: FontWeight.w700)),
+          SizedBox(
+            width: 55,
+            child: Text(
+              percent,
+              textAlign: TextAlign.end,
+              style: font(12, c: muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _membership(Json d) => Panel(
     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 17),
     child: LayoutBuilder(
@@ -623,46 +745,10 @@ class _OverviewState extends State<Overview> {
             parents = d['parents'] as int,
             children = d['children'] as int;
         final split = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                Text(
-                  '보호자 ${numText(parents)}명',
-                  style: font(13, w: FontWeight.w600),
-                ),
-                Text(
-                  '자녀 ${numText(children)}명',
-                  style: font(13, w: FontWeight.w700, c: muted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: SizedBox(
-                height: 6,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (members == 0)
-                      const Expanded(child: ColoredBox(color: line)),
-                    if (parents > 0)
-                      Expanded(
-                        flex: parents,
-                        child: const ColoredBox(color: accent),
-                      ),
-                    if (children > 0)
-                      Expanded(
-                        flex: children,
-                        child: const ColoredBox(color: Color(0xffaec6e0)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            _roleLine('보호자', parents, members, accent),
+            const SizedBox(height: 8),
+            _roleLine('자녀', children, members, chartSecondary),
           ],
         );
         final count = _figure('전체 회원', members, '명', accent);

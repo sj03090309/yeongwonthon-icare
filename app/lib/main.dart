@@ -11,7 +11,11 @@ Future<void> main() async {
 }
 
 class IcareApp extends StatelessWidget {
-  const IcareApp({super.key});
+  const IcareApp({
+    super.key,
+    this.designPreview = const bool.fromEnvironment('ICARE_DESIGN_PREVIEW'),
+  });
+  final bool designPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +57,7 @@ class IcareApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const ParentHome(),
+      home: ParentHome(designPreview: designPreview),
     );
   }
 }

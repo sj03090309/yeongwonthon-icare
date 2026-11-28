@@ -3,21 +3,46 @@ set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 mode="${1:-}"
 case "$mode" in
-  "") if [ -n "${ICARE_ADMIN_USER:-}${ICARE_ADMIN_PASSWORD:-}${ICARE_PUBLIC_ORIGIN:-}" ]; then mode=--live; else mode=--demo; fi ;;
-  --demo|--live) ;;
-  *) echo "사용법: $0 [--demo | --live]" >&2; exit 2 ;;
+  "") if [ -n "${ICARE_ADMIN_USER:-}${ICARE_ADMIN_PASSWORD:-}${ICARE_PUBLIC_ORIGIN:-}" ]; then mode=--live; else mode=--local; fi ;;
+  --local|--demo|--live) ;;
+  *) echo "사용법: $0 [--local | --demo | --live]" >&2; exit 2 ;;
 esac
 flutter_bin="${FLUTTER_BIN:-flutter}"
 go_bin="${GO_BIN:-go}"
 dart_bin="${DART_BIN:-$(dirname "$(command -v "$flutter_bin")")/dart}"
-if [ "$mode" = "--demo" ]; then default_db="$root/build/admin-demo.sqlite3"; else default_db="$root/server/icare.sqlite3"; fi
+case "$mode" in
+  --local) default_db="$root/build/admin-local.sqlite3" ;;
+  --demo) default_db="$root/build/admin-demo.sqlite3" ;;
+  --live) default_db="$root/server/icare.sqlite3" ;;
+esac
 export ICARE_DB_PATH="${ICARE_DB_PATH:-$default_db}"
 case "$ICARE_DB_PATH" in /*) ;; *) ICARE_DB_PATH="$PWD/$ICARE_DB_PATH" ;; esac
 if [ "$mode" = "--live" ]; then : "${ICARE_ADMIN_USER:?운영자 계정을 지정해 주세요}" "${ICARE_ADMIN_PASSWORD:?운영자 암호를 지정해 주세요}"; fi
 internal_port="${ICARE_ANDROID_PORT:-18081}"
 export ICARE_ANDROID_URL="http://127.0.0.1:$internal_port"
 mkdir -p "$root/build" "$(dirname "$ICARE_DB_PATH")"
-(cd "$root/app" && "$flutter_bin" pub get && "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --target=lib/main_admin.dart --output="$root/build/admin-web")
+if [ "$mode" = "--local" ]; then
+  export ICARE_DEMO_ENABLED=true
+  if [ -z "${ICARE_DEMO_ACCESS_CODE:-}" ]; then
+    code_file="$root/build/parent-access-code.txt"
+    if [ ! -e "$code_file" ]; then
+      (umask 077
+        pending=$(mktemp "$root/build/.parent-code.XXXXXX")
+        trap 'rm -f "$pending"' EXIT
+        openssl rand -hex 12 > "$pending"
+        ln "$pending" "$code_file" 2>/dev/null || test -f "$code_file"
+      )
+    fi
+    export ICARE_DEMO_ACCESS_CODE="$(cat "$code_file")"
+    test -n "$ICARE_DEMO_ACCESS_CODE" || { echo '부모 앱 접속 코드 파일이 비어 있습니다.' >&2; exit 1; }
+    echo "부모 앱 접속 코드 파일  $code_file"
+  fi
+fi
+(cd "$root/app"
+  "$flutter_bin" pub get
+  "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --target=lib/main_admin.dart --output="$root/build/admin-web"
+  "$flutter_bin" build web --release --no-pub --no-web-resources-cdn --base-href=/app/ --target=lib/main.dart --output="$root/build/admin-web/app"
+)
 cp "$root/tool/admin_web/index.html" "$root/tool/admin_web/favicon.png" "$root/build/admin-web/"
 (cd "$root/admin_server" && "$dart_bin" pub get)
 (cd "$root/server" && "$go_bin" build -o "$root/build/icare-android-api" ./cmd/server)
@@ -30,7 +55,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 cd "$root/admin_server"
-if [ "$mode" = "--demo" ]; then "$dart_bin" run bin/server.dart --demo & else "$dart_bin" run bin/server.dart & fi
+"$dart_bin" run bin/server.dart "$mode" &
 console_pid=$!
 # Validate the DB mode before starting Android background jobs.
 console_host="${ICARE_ADMIN_HOST:-127.0.0.1}"
