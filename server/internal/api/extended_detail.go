@@ -100,8 +100,7 @@ func buildExtendedDetail(rows []usageRow, from time.Time, days int) extendedDeta
 				entry.State = "topic_unobserved"
 			}
 			for _, row := range byDay[day.Date] {
-				keyword, category := reportTopic(row)
-				if keyword != topic.Keyword || category != topic.Category {
+				if extendedTopicKey(row) != topic.key {
 					continue
 				}
 				if row.SessionCount == nil {

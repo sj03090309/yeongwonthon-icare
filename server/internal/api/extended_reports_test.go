@@ -119,6 +119,44 @@ func TestExtendedReportRecommendationsUseObservedEvidence(t *testing.T) {
 	}
 }
 
+func TestExtendedReportProvidesEvidenceBasedActivityAndExploration(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	if w := billingPOST(s, "demo-checkout", parent, `{"planId":"blue"}`, "more-recommendations"); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("recommendation-kinds", 1000)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/extended?source=synthetic&period=weekly&end="+sampleBatchEnd.Format("2006-01-02"), parent, nil)
+	var result struct {
+		Recommendations []struct {
+			Kind        string   `json:"kind"`
+			Message     string   `json:"message"`
+			EvidenceIDs []string `json:"evidenceIds"`
+		} `json:"recommendations"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+		t.Fatalf("response: %d %s %v", w.Code, w.Body, err)
+	}
+	kinds := map[string]bool{}
+	for _, item := range result.Recommendations {
+		if item.Message == "" || len(item.EvidenceIDs) == 0 {
+			t.Fatalf("missing evidence: %s", w.Body)
+		}
+		kinds[item.Kind] = true
+	}
+	for _, kind := range []string{"conversation", "activity", "explore"} {
+		if !kinds[kind] {
+			t.Fatalf("missing %s: %s", kind, w.Body)
+		}
+	}
+}
+
 func TestTopicChangesOnlyCompareCompleteMatchingPeriods(t *testing.T) {
 	date := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	rows := make([]usageRow, 0, 14)
