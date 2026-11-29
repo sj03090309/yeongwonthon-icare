@@ -9,7 +9,7 @@ func TestExtendedDetailDistinguishesMissingAndObservedZero(t *testing.T) {
 	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	positive, zero, sessions := int64(1000), int64(0), int64(2)
 	rows := []usageRow{
-		{ID: "one", LocalDate: "2026-11-01", AppKey: "Minecraft", Category: "game", DurationMs: &positive, SessionCount: &sessions, Quality: "partial"},
+		{ID: "one", LocalDate: "2026-11-01", AppKey: "Minecraft", AppName: "Minecraft", Category: "game", DurationMs: &positive, SessionCount: &sessions, Quality: "partial"},
 		{ID: "two", LocalDate: "2026-11-02", Category: "education", DurationMs: &zero, Quality: "complete"},
 	}
 	detail := buildExtendedDetail(rows, from, 7)
