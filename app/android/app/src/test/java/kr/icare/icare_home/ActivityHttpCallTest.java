@@ -30,6 +30,18 @@ public class ActivityHttpCallTest {
         assertThrows(IOException.class, () -> call.execute("{}"));
         assertEquals(0, connection.sent.size());
     }
+    @Test public void identifiesOnlyExplicitPermanentFailures() throws Exception {
+        for (String code : new String[]{"FUTURE_PERIOD", "UNKNOWN"}) {
+            FakeConnection connection = new FakeConnection(422, "{\"error\":{\"code\":\"" + code + "\"}}");
+            ActivityHttpCall.HttpFailure error = assertThrows(ActivityHttpCall.HttpFailure.class,
+                () -> new ActivityHttpCall(connection, "token", "batch").execute("{}"));
+            assertFalse(error.permanentlyRejected());
+        }
+        FakeConnection invalid = new FakeConnection(422, "{\"error\":{\"code\":\"INVALID_REQUEST\"}}");
+        ActivityHttpCall.HttpFailure error = assertThrows(ActivityHttpCall.HttpFailure.class,
+            () -> new ActivityHttpCall(invalid, "token", "batch").execute("{}"));
+        assertTrue(error.permanentlyRejected());
+    }
     static final class FakeConnection extends HttpURLConnection {
         final ByteArrayOutputStream sent = new ByteArrayOutputStream();
         final int code; final String response;
@@ -40,5 +52,6 @@ public class ActivityHttpCallTest {
         public OutputStream getOutputStream() { return sent; }
         public int getResponseCode() { return code; }
         public InputStream getInputStream() { return new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8)); }
+        public InputStream getErrorStream() { return new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8)); }
     }
 }

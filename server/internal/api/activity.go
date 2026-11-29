@@ -204,6 +204,10 @@ func (s *Server) uploadActivity(w http.ResponseWriter, r *http.Request) {
 	if validSource(body.Source) {
 		source = body.Source
 	}
+	if end, err := time.Parse(time.RFC3339, body.Period.To); err == nil && end.After(time.Now()) {
+		writeError(w, 422, "FUTURE_PERIOD")
+		return
+	}
 	if !validateBatch(body) {
 		writeError(w, 422, "INVALID_REQUEST")
 		return
