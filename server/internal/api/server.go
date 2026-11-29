@@ -100,6 +100,7 @@ func New(config Config) (*Server, error) {
 	})
 	s.mux.HandleFunc("POST /v1/sessions/demo", s.demoSession)
 	s.mux.HandleFunc("POST /v1/sessions/supabase", s.supabaseSession)
+	s.mux.HandleFunc("POST /v1/sessions/child", s.childDeviceSession)
 	s.mux.HandleFunc("GET /v1/me", s.me)
 	s.mux.HandleFunc("GET /v1/me/subscription", s.getSubscription)
 	s.mux.HandleFunc("GET /v1/billing/plans", s.getBillingPlans)

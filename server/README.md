@@ -102,6 +102,7 @@ Codex는 서비스가 정의한 고정 주제 목록으로 한국어 질문을 �
 | 메서드와 경로 | 용도 |
 |---|---|
 | `POST /v1/sessions/demo` | 제한된 테스트 환경에서 `role`, `demo_access_code`로 세션 발급 |
+| `POST /v1/sessions/child` | Android 자녀 기기가 부모 초대 코드와 동의를 제출해 연결합니다. 연결된 기기는 저장된 `device_credential`로 세션을 갱신합니다. |
 | `POST /v1/families` | 부모의 가족 생성 |
 | `POST /v1/families/{familyID}/invites` | 10분간 유효한 일회용 초대 발급 |
 | `POST /v1/families/join` | 자녀가 `code`, `consentVersion`, `scopes`로 가입 |
