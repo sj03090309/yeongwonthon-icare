@@ -57,6 +57,10 @@ Future<void> runIcareApp(IcareApp app) async {
     await Supabase.initialize(
       url: 'https://huwyumreafiiovbhzjhs.supabase.co',
       publishableKey: 'sb_publishable_3jj8pvjMySYEqW2BiE6Tpg_478Sl7XH',
+      authOptions: const FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.pkce,
+        detectSessionInUriPredicate: AndroidAuthGate.isSignupCallback,
+      ),
     );
     androidAuth = Supabase.instance.client.auth;
   }

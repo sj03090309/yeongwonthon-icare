@@ -73,6 +73,12 @@ flutter build apk --release --dart-define=ICARE_API_BASE_URL=https://gentle-auro
 있으며, Fly.io 사용량과 무료 한도 초과 시 과금 조건은 계정에서 확인합니다.
 이 배포는 제한된 테스트 환경용입니다.
 
+Android 보호자 회원가입을 제공하려면 저장소의 `supabase/migrations`를
+Supabase 프로젝트에 적용합니다. Supabase에서 이메일 가입과 이메일 확인을
+활성화하고, 허용된 리디렉션 주소에 `kr.icare.icare-home://auth-confirmed`를
+추가합니다. 기본 SMTP는 프로젝트 팀 계정으로만 인증 메일을 보냅니다.
+다른 보호자의 이메일 주소로 발송하려면 [사용자 지정 SMTP](https://supabase.com/docs/guides/auth/auth-smtp)를 연결합니다.
+
 ### 앱 분류 후속 로드맵
 
 현재 Android OS 분류를 기준으로 제공하며, 다음 항목은 아직 구현하거나
