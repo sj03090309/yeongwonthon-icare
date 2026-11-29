@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'community_connection.dart';
 import 'design.dart';
+import 'extended_report.dart';
 import 'home_designs.dart' show ConversationCard;
 import 'recovery_notice.dart';
 import 'request_failure.dart';
@@ -308,6 +309,39 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       result.data!,
                       key: ValueKey(result.child),
                       onRetry: retryReading,
+                    ),
+                  if (analysis)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final period in ['weekly', 'monthly'])
+                          TextButton(
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => ExtendedReportPage(
+                                  connection: widget.connection,
+                                  childId: result.child!,
+                                  period: period,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              period == 'weekly' ? '주간 리포트' : '월간 리포트',
+                            ),
+                          ),
+                        if (result.children.length > 1)
+                          TextButton(
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => MultiChildReportPage(
+                                  connection: widget.connection,
+                                  childNames: result.childNames,
+                                ),
+                              ),
+                            ),
+                            child: const Text('다자녀 심층 분석'),
+                          ),
+                      ],
                     ),
                   if (analysis)
                     Align(
