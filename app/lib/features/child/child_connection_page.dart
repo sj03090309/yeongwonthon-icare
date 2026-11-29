@@ -7,6 +7,8 @@ import '../../platform/activity_batch.dart';
 import '../../platform/activity_collector.dart';
 import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
+import '../parent_home/recovery_notice.dart';
+import '../parent_home/request_failure.dart';
 
 class ChildConnectionPage extends StatefulWidget {
   const ChildConnectionPage({
@@ -35,11 +37,12 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   bool joined = false;
   bool familyLoaded = false;
   bool restoring = true;
-  String? error;
+  Object? error;
   Map<String, dynamic> capabilities = {};
   bool sending = false;
   int uploadGeneration = 0;
   String? uploadMessage;
+  IcareRequestFailure? uploadFailure;
   String? revocationKey;
   bool withdrawalPending = false;
 
@@ -72,13 +75,18 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     }
   }
 
-  Future<void> _restore() async {
+  Future<void> _restore({bool retry = false}) async {
+    if (retry) setState(() => restoring = true);
     try {
       await _refreshCapabilities();
-      await widget.connection.restore();
+      if (retry) {
+        await widget.connection.retryRestore();
+      } else {
+        await widget.connection.restore();
+      }
       if (widget.connection.supportId != null) await _loadFamily();
     } catch (e) {
-      if (mounted) error = e.toString();
+      if (mounted) error = e;
     } finally {
       if (mounted) setState(() => restoring = false);
     }
@@ -102,7 +110,11 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       begin: begin,
     );
     if (response == 'UNSUPPORTED') {
-      if (begin) throw const FormatException('기기의 수집 동의 설정을 확인할 수 없어요.');
+      if (begin) {
+        const message = '기기의 수집 동의 설정을 확인할 수 없어요.';
+        if (androidRecoveryEnabled) throw const IcareRequestFailure(message);
+        throw const FormatException(message);
+      }
       return;
     }
     withdrawalPending = response != 'ACKNOWLEDGED' && response != 'NO_PENDING';
@@ -117,6 +129,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     uploadGeneration++;
     sending = false;
     uploadMessage = null;
+    uploadFailure = null;
     if (bridge.isAndroid && !enabled) {
       await _sendWithdrawal(begin: true);
       return;
@@ -162,6 +175,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     setState(() {
       sending = true;
       uploadMessage = null;
+      uploadFailure = null;
     });
     try {
       final me = await widget.connection.profile();
@@ -217,7 +231,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       }
     } on PlatformException catch (e) {
       if (current()) {
-        uploadMessage = switch (e.code) {
+        final message = switch (e.code) {
           'CLOCK_MISMATCH' => '\uAE30\uAE30 \uC2DC\uAC04\uACFC \uB0A0\uC9DC\uB97C \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.',
           'PERMISSION_REQUIRED' ||
           'PERMISSION_REVOKED' => '사용정보 접근을 허용한 뒤 다시 시도하세요.',
@@ -230,28 +244,48 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
           'UPLOAD_CANCELLED' => '전송이 중단되었어요.',
           _ => '이용 기록을 보내지 못했어요. 다시 시도하세요.',
         };
+        if (androidRecoveryEnabled) {
+          uploadFailure = IcareRequestFailure(
+            message,
+            kind: e.code == 'UPLOAD_FAILED'
+                ? RecoveryKind.unexpected
+                : RecoveryKind.informational,
+          );
+        } else {
+          uploadMessage = message;
+        }
         if (e.code == 'WITHDRAWAL_PENDING') withdrawalPending = true;
         if (e.code == 'PERMISSION_REQUIRED' || e.code == 'PERMISSION_REVOKED') {
           await _refreshCapabilities();
         }
       }
-    } catch (_) {
-      if (current()) uploadMessage = '이용 기록을 보내지 못했어요. 다시 시도하세요.';
+    } catch (error) {
+      if (current()) {
+        if (androidRecoveryEnabled) {
+          uploadFailure = IcareRequestFailure.from(error);
+        } else {
+          uploadMessage = '이용 기록을 보내지 못했어요. 다시 시도하세요.';
+        }
+      }
     } finally {
       if (current()) setState(() => sending = false);
     }
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
+  Future<void> _perform(
+    Future<void> Function() action, {
+    bool keepFailure = false,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
-      error = null;
+      if (!keepFailure) error = null;
     });
     try {
       await action();
+      if (androidRecoveryEnabled && mounted) error = null;
     } catch (e) {
-      if (mounted) error = e.toString();
+      if (mounted) error = e;
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -273,9 +307,20 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        if (restoring)
+        if (restoring &&
+            (!androidRecoveryEnabled ||
+                widget.connection.restoreFailure == null))
           const Center(child: CircularProgressIndicator())
         else if (widget.connection.supportId == null) ...[
+          if (widget.connection.restoreFailure case final failure?
+              when androidRecoveryEnabled) ...[
+            RecoveryNotice.forFailure(
+              failure,
+              title: '연결된 계정을 확인하지 못했어요',
+              onRetry: busy ? null : () => _restore(retry: true),
+            ),
+            const SizedBox(height: 16),
+          ],
           const Text('자녀 테스트 계정으로 접속해 주세요.'),
           TextField(
             controller: accessCode,
@@ -283,7 +328,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             decoration: const InputDecoration(labelText: '테스트 접속 코드'),
           ),
           FilledButton(
-            onPressed: busy
+            onPressed: busy || restoring
                 ? null
                 : () => _perform(() async {
                     await widget.connection.signIn(accessCode.text.trim());
@@ -293,11 +338,21 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             child: const Text('접속'),
           ),
         ] else if (!familyLoaded) ...[
-          const Text('가족 연결 상태를 확인하지 못했어요.'),
-          OutlinedButton(
-            onPressed: busy ? null : () => _perform(_loadFamily),
-            child: const Text('가족 상태 다시 확인'),
-          ),
+          if (androidRecoveryEnabled)
+            RecoveryNotice.forFailure(
+              IcareRequestFailure.from(error ?? IcareRequestFailure.unexpected),
+              title: '가족 연결 상태를 확인하지 못했어요',
+              onRetry: () => _perform(_loadFamily, keepFailure: true),
+              retryLabel: '가족 상태 다시 확인',
+              retryingLabel: '가족 상태 확인 중…',
+            )
+          else ...[
+            const Text('가족 연결 상태를 확인하지 못했어요.'),
+            OutlinedButton(
+              onPressed: busy ? null : () => _perform(_loadFamily),
+              child: const Text('가족 상태 다시 확인'),
+            ),
+          ],
         ] else if (!joined) ...[
           const Text('부모가 발급한 가족 연결 코드를 입력해 주세요.'),
           TextField(
@@ -355,6 +410,8 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
                   child: Text(sending ? '이용 기록 보내는 중…' : '이용 기록 보내기'),
                 ),
               if (uploadMessage != null) Text(uploadMessage!),
+              if (uploadFailure case final failure?)
+                RecoveryNotice.forFailure(failure, title: '이용 기록을 보내지 못했어요'),
             ] else if (bridge.isAndroid)
               const Text('기기에서 사용정보 조회 상태를 확인할 수 없어요.')
             else
@@ -376,7 +433,18 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             ),
           ],
         ],
-        if (error != null) Text(error!),
+        if (error case final failure?)
+          if (!androidRecoveryEnabled)
+            Text(failure.toString())
+          else if (widget.connection.supportId == null || familyLoaded)
+            RecoveryNotice.forFailure(
+              IcareRequestFailure.from(failure),
+              title: widget.connection.supportId == null
+                  ? '로그인하지 못했어요'
+                  : joined
+                  ? '요청을 처리하지 못했어요'
+                  : '가족을 연결하지 못했어요',
+            ),
       ],
     ),
   );

@@ -14,6 +14,8 @@ import 'community_post_page.dart';
 import 'home_designs.dart';
 import 'family_insights.dart';
 import 'parent_tab_bar.dart';
+import 'recovery_notice.dart';
+import 'request_failure.dart';
 import 'usage_calendar.dart';
 import 'usage_day.dart';
 
@@ -277,8 +279,26 @@ class _ParentHomeState extends State<ParentHome>
   @override
   Widget build(BuildContext context) {
     if (!widget.designPreview && community == null) {
-      return const Scaffold(
-        body: SafeArea(child: Center(child: Text('앱의 API 서버 주소가 설정되지 않았어요.'))),
+      if (!androidRecoveryEnabled) {
+        return const Scaffold(
+          body: SafeArea(
+            child: Center(child: Text('앱의 API 서버 주소가 설정되지 않았어요.')),
+          ),
+        );
+      }
+      return Scaffold(
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: const [
+              RecoveryNotice(
+                kind: RecoveryKind.unexpected,
+                title: '아이케어를 열 수 없어요',
+                message: '관리자에게 앱의 연결 설정을 확인해 달라고 요청해 주세요.',
+              ),
+            ],
+          ),
+        ),
       );
     }
     return Scaffold(

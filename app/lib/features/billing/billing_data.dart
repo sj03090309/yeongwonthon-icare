@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../parent_home/request_failure.dart';
+
 typedef BillingRequest = Future<Map<String, dynamic>> Function(
   String path, {
   Map<String, dynamic>? body,
@@ -111,11 +113,9 @@ int _monthlyPrice(Map<String, dynamic> json) {
   return value;
 }
 
-class BillingRequestFailure implements Exception {
-  const BillingRequestFailure(this.message, this.statusCode);
-
-  final String message;
-  final int? statusCode;
+class BillingRequestFailure extends IcareRequestFailure {
+  const BillingRequestFailure(super.message, int? statusCode, {super.kind})
+    : super(statusCode: statusCode);
 
   bool get definitelyRejected =>
       const {400, 401, 403, 404, 409, 429}.contains(statusCode);
@@ -134,7 +134,8 @@ class BillingData extends ChangeNotifier {
   BillingSubscription? _subscription;
   BillingPlanId? _pendingTarget;
   bool _loadingCatalog = false, _loadingSubscription = false, _changing = false;
-  String? _catalogError, _subscriptionError, _changeError;
+  IcareRequestFailure? _catalogFailure, _subscriptionFailure;
+  String? _changeError;
 
   int get sessionVersion => _sessionVersion;
   bool get connected => !_disposed && _account != null;
@@ -144,8 +145,10 @@ class BillingData extends ChangeNotifier {
   bool get loadingCatalog => _loadingCatalog;
   bool get loadingSubscription => _loadingSubscription;
   bool get changing => _changing;
-  String? get catalogError => _catalogError;
-  String? get subscriptionError => _subscriptionError;
+  IcareRequestFailure? get catalogFailure => _catalogFailure;
+  IcareRequestFailure? get subscriptionFailure => _subscriptionFailure;
+  String? get catalogError => _catalogFailure?.message;
+  String? get subscriptionError => _subscriptionFailure?.message;
   String? get changeError => _changeError;
 
   void setSession(String? account, {Object? subscription}) {
@@ -155,7 +158,8 @@ class BillingData extends ChangeNotifier {
     _subscription = account == null ? null : _parseOptional(subscription);
     _pendingTarget = null;
     _changeKeys.clear();
-    _catalogError = _subscriptionError = _changeError = null;
+    _catalogFailure = _subscriptionFailure = null;
+    _changeError = null;
     _loadingCatalog = _loadingSubscription = _changing = false;
     notifyListeners();
   }
@@ -166,7 +170,7 @@ class BillingData extends ChangeNotifier {
     }
     if (_parseOptional(subscription) case final current?) {
       _subscription = current;
-      _subscriptionError = null;
+      _subscriptionFailure = null;
       notifyListeners();
     }
   }
@@ -185,19 +189,27 @@ class BillingData extends ChangeNotifier {
   String _message(Object error, String fallback) =>
       error is BillingRequestFailure ? error.message : fallback;
 
+  IcareRequestFailure _readFailure(Object error, String legacyFallback) =>
+      androidRecoveryEnabled
+      ? IcareRequestFailure.from(error)
+      : IcareRequestFailure(_message(error, legacyFallback));
+
   Future<void> refreshCatalog() async {
     if (!connected || _loadingCatalog) return;
     final version = _sessionVersion;
     _loadingCatalog = true;
-    _catalogError = null;
+    if (!androidRecoveryEnabled) _catalogFailure = null;
     notifyListeners();
     try {
       if (!_owns(version)) return;
       final next = BillingCatalog.fromJson(await _request('billing/plans'));
-      if (_owns(version)) _catalog = next;
+      if (_owns(version)) {
+        _catalog = next;
+        _catalogFailure = null;
+      }
     } catch (error) {
       if (_owns(version)) {
-        _catalogError = _message(error, '이용권 상품을 읽을 수 없어요.');
+        _catalogFailure = _readFailure(error, '이용권 상품을 읽을 수 없어요.');
       }
     } finally {
       if (_owns(version)) {
@@ -211,17 +223,20 @@ class BillingData extends ChangeNotifier {
     if (!connected || _loadingSubscription || _changing) return;
     final version = _sessionVersion;
     _loadingSubscription = true;
-    _subscriptionError = null;
+    if (!androidRecoveryEnabled) _subscriptionFailure = null;
     notifyListeners();
     try {
       if (!_owns(version)) return;
       final next = BillingSubscription.fromJson(
         await _request('me/subscription'),
       );
-      if (_owns(version)) _subscription = next;
+      if (_owns(version)) {
+        _subscription = next;
+        _subscriptionFailure = null;
+      }
     } catch (error) {
       if (_owns(version)) {
-        _subscriptionError = _message(error, '현재 이용권을 확인할 수 없어요.');
+        _subscriptionFailure = _readFailure(error, '현재 이용권을 확인할 수 없어요.');
       }
     } finally {
       if (_owns(version)) {
@@ -276,7 +291,7 @@ class BillingData extends ChangeNotifier {
         _pendingTarget = null;
         _changeKeys.remove(target);
         _subscription = next;
-        _subscriptionError = null;
+        _subscriptionFailure = null;
       }
     } catch (error) {
       if (_owns(version)) {

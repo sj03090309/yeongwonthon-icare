@@ -144,7 +144,8 @@ func TestPendingReportJobResumesAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent, childID, child := testFamily(t, s)
-	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("one", 1000)); w.Code != 200 {
+	batch := sampleBatch("one", 1000)
+	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	// Wait for the initial automatic job, then simulate a committed pending job.
@@ -162,7 +163,7 @@ func TestPendingReportJobResumesAfterRestart(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	day := time.Now().UTC().Format("2006-01-02")
+	day := batch["usage"].([]map[string]any)[0]["localDate"].(string)
 	if _, err = s.db.Exec("DELETE FROM reports WHERE child_id=?", childID); err != nil {
 		t.Fatal(err)
 	}
