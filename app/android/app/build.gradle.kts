@@ -1,7 +1,35 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Flutter passes dart-defines as comma-separated base64 entries.
+for (mode in listOf("Release", "Profile")) {
+    val validateApi = tasks.register("validate${mode}ApiBase") {
+        doLast {
+            val properties = Properties()
+            rootProject.file("local.properties").inputStream().use { properties.load(it) }
+            val flutterRoot = properties.getProperty("flutter.sdk")
+                ?: throw GradleException("flutter.sdk is missing from local.properties")
+            val executable = if (System.getProperty("os.name").startsWith("Windows")) "dart.exe" else "dart"
+            val result = ProcessBuilder(
+                "$flutterRoot/bin/cache/dart-sdk/bin/$executable",
+                rootProject.file("../tool/validate_api_base.dart").absolutePath,
+                mode.lowercase(),
+                project.findProperty("dart-defines")?.toString() ?: ""
+            ).inheritIO().start().waitFor()
+            if (result != 0) throw GradleException(
+                "Release/profile builds require a valid HTTPS ICARE_API_BASE_URL. " +
+                    "Pass --dart-define=ICARE_API_BASE_URL=https://your-api-host"
+            )
+        }
+    }
+    tasks.matching { it.name == "compileFlutterBuild$mode" }.configureEach {
+        dependsOn(validateApi)
+    }
 }
 
 android {

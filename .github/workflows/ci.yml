@@ -48,7 +48,18 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
+      - run: dart run tool/test_validate_api_base.dart
       - run: flutter build apk --debug --no-pub
+      - name: Reject release build without an API address
+        run: |
+          if flutter build apk --release --no-pub > build-without-api.log 2>&1; then
+            cat build-without-api.log
+            exit 1
+          fi
+          cat build-without-api.log
+          grep -q 'Release/profile builds require a valid HTTPS ICARE_API_BASE_URL' build-without-api.log
+      - name: Build release with an API address
+        run: flutter build apk --release --no-pub --dart-define=ICARE_API_BASE_URL=https://api.example.com
       - name: Android unit tests
         working-directory: app/android
         run: ./gradlew :app:testDebugUnitTest
@@ -69,6 +80,16 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build ios --simulator --debug --no-pub
+      - name: Reject iOS release without an API address
+        run: |
+          if flutter build ios --release --no-codesign --no-pub > build-without-api.log 2>&1; then
+            cat build-without-api.log
+            exit 1
+          fi
+          cat build-without-api.log
+          grep -q 'Release/profile builds require a valid HTTPS ICARE_API_BASE_URL' build-without-api.log
+      - name: Build iOS release with an API address
+        run: flutter build ios --release --no-codesign --no-pub --dart-define=ICARE_API_BASE_URL=https://api.example.com
       - name: Exercise the parent app on iPhone
         timeout-minutes: 12
         run: |
