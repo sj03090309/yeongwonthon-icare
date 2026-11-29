@@ -126,6 +126,9 @@ Codex는 서비스가 정의한 고정 주제 목록으로 한국어 질문을 �
 | `GET /v1/children/{childID}/usage` | `from`, `to`, `source`로 날짜별 사용량 조회 |
 | `PUT /v1/children/{childID}/usage-goals` | 사용 목표 저장; 응답의 `enforced`는 항상 `false` |
 | `GET /v1/children/{childID}/usage-goals` | 같은 가족의 부모가 활성 동의 아래 저장된 목표 조회 |
+| `PUT /v1/children/{childID}/app-policies` | 부모가 관측된 앱의 `allow`, `block`, `limit` 정책 저장 |
+| `GET /v1/children/{childID}/app-policies` | 부모의 자녀별 앱 정책 조회 |
+| `GET /v1/me/app-policies` | 활성 동의가 있는 자녀가 자신의 앱 정책 조회 |
 | `POST /v1/children/{childID}/reports` | `source`와 `period`의 `from`, `to`로 최대 7일 리포트 요청 |
 | `GET /v1/children/{childID}/reports/latest` | `source`별 최신 리포트 및 갱신 상태 조회 |
 | `GET /v1/posts`, `GET /v1/posts/{postID}` | 게시글 목록 및 상세 조회. `source=live` 또는 `synthetic`을 지정하면 목록·본문·댓글을 해당 출처로 제한한다. 생략하면 기존 전체 출처를 조회한다. |

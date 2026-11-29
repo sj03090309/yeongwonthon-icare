@@ -634,7 +634,7 @@ func (s *Server) deleteActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	for _, q := range []string{"UPDATE consents SET enabled=0 WHERE child_id=?", "DELETE FROM usage_daily WHERE child_id=?", "DELETE FROM activity_batches WHERE child_id=?", "DELETE FROM usage_goals WHERE child_id=?", "DELETE FROM reports WHERE child_id=?", "DELETE FROM report_jobs WHERE child_id=?"} {
+	for _, q := range []string{"UPDATE consents SET enabled=0 WHERE child_id=?", "DELETE FROM usage_daily WHERE child_id=?", "DELETE FROM activity_batches WHERE child_id=?", "DELETE FROM usage_goals WHERE child_id=?", "DELETE FROM app_policies WHERE child_id=?", "DELETE FROM reports WHERE child_id=?", "DELETE FROM report_jobs WHERE child_id=?"} {
 		if _, err = tx.ExecContext(r.Context(), q, u.ID); err != nil {
 			writeError(w, 500, "INTERNAL_ERROR")
 			return

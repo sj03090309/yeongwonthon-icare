@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS activity_batches (child_id TEXT NOT NULL REFERENCES u
 CREATE TABLE IF NOT EXISTS usage_daily (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, local_date TEXT NOT NULL, app_key TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(child_id,source,local_date,app_key));
 CREATE INDEX IF NOT EXISTS usage_evidence_lookup ON usage_daily(child_id,source,json_extract(data,'$.id'));
 CREATE TABLE IF NOT EXISTS usage_goals (child_id TEXT NOT NULL REFERENCES users(id), app_key TEXT NOT NULL, daily_limit_ms INTEGER NOT NULL, PRIMARY KEY(child_id,app_key));
+CREATE TABLE IF NOT EXISTS app_policies (child_id TEXT NOT NULL REFERENCES users(id), app_key TEXT NOT NULL, mode TEXT NOT NULL, daily_limit_ms INTEGER, PRIMARY KEY(child_id,app_key));
 CREATE TABLE IF NOT EXISTS reports (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, input_hash TEXT NOT NULL, report_json TEXT NOT NULL, stale INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(child_id,source));
 CREATE TABLE IF NOT EXISTS model_calls (family_id TEXT NOT NULL REFERENCES families(id), called_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS report_jobs (child_id TEXT NOT NULL REFERENCES users(id), source TEXT NOT NULL, job_id TEXT NOT NULL, period_end TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(child_id,source));
