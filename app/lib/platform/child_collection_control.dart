@@ -2,15 +2,19 @@ import 'collection_bridge.dart';
 
 /// Connects child account and consent events to the Android collection queue.
 class ChildCollectionControl {
-  ChildCollectionControl(this._bridge);
+  ChildCollectionControl(this._bridge, {this.clearAppPolicies});
   final CollectionBridge Function(String childId, String scope) _bridge;
+  final Future<void> Function()? clearAppPolicies;
   static int _generation = 0;
   static Future<void> _pending = Future.value();
   int get generation => _generation;
 
   Future<T> _serial<T>(Future<T> Function() operation) {
     final result = _pending.then((_) => operation());
-    _pending = result.then<void>((_) {}, onError: (Object error, StackTrace trace) {});
+    _pending = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace trace) {},
+    );
     return result;
   }
 
@@ -39,6 +43,7 @@ class ChildCollectionControl {
         status['epoch'] is String &&
         (status['epoch'] as String).isNotEmpty) {
       await bridge.disable(status['epoch'] as String);
+      await clearAppPolicies?.call();
     }
   });
 
@@ -47,8 +52,16 @@ class ChildCollectionControl {
     return _serial(() async {
       final bridge = _bridge(childId, scope);
       await bridge.withdraw();
+      Object? clearError;
+      try {
+        await clearAppPolicies?.call();
+      } catch (error) {
+        clearError = error;
+      }
       await bridge.schedule();
-      return bridge.sendWithdrawal(token);
+      final result = await bridge.sendWithdrawal(token);
+      if (clearError != null) throw StateError('앱 차단 해제 상태를 확인하지 못했어요.');
+      return result;
     });
   }
 

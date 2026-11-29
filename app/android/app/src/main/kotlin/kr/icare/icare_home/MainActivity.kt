@@ -12,6 +12,7 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var deviceBridge: DeviceBridgePlugin? = null
     private var collectionBridge: CollectionBridgePlugin? = null
+    private var policyBridge: AppPolicyPlugin? = null
     private var launchCover: View? = null
     private var flutterUiDisplayed = false
 
@@ -77,6 +78,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         deviceBridge = DeviceBridgePlugin(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         collectionBridge = CollectionBridgePlugin(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        policyBridge = AppPolicyPlugin(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -84,6 +86,8 @@ class MainActivity : FlutterActivity() {
         deviceBridge = null
         collectionBridge?.close()
         collectionBridge = null
+        policyBridge?.close()
+        policyBridge = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

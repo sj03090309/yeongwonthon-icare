@@ -6,6 +6,38 @@ import java.nio.file.Path;
 import static org.junit.Assert.*;
 
 public class ActivityQueueTest {
+    @Test public void policyApplicationCannotStartAfterWithdrawal() throws Exception {
+        ActivityQueue first = new ActivityQueue(Files.createTempDirectory("policy-epoch"));
+        String epoch = first.enable();
+        assertEquals("applied", first.withActiveEpoch(epoch, () -> "applied"));
+        first.requestWithdrawal();
+        assertNull(first.withActiveEpoch(epoch, () -> { throw new AssertionError("stale apply"); }));
+    }
+    @Test public void withdrawalWaitsForInFlightPolicyApplication() throws Exception {
+        Path dir = Files.createTempDirectory("policy-race");
+        ActivityQueue first = new ActivityQueue(dir);
+        ActivityQueue second = new ActivityQueue(dir);
+        String epoch = first.enable();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var apply = pool.submit(() -> first.withActiveEpoch(epoch, () -> {
+                entered.countDown();
+                try { if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("timeout"); }
+                catch (InterruptedException error) { throw new RuntimeException(error); }
+                return true;
+            }));
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var withdraw = pool.submit(second::requestWithdrawal);
+            assertThrows(java.util.concurrent.TimeoutException.class,
+                () -> withdraw.get(100, java.util.concurrent.TimeUnit.MILLISECONDS));
+            release.countDown();
+            assertTrue(apply.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            withdraw.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertNull(first.withActiveEpoch(epoch, () -> true));
+        } finally { release.countDown(); pool.shutdownNow(); }
+    }
     @Test public void preservesExactPayloadAcrossRestartAndAcknowledgesOnlyMatchingEntry() throws Exception {
         Path dir = Files.createTempDirectory("activity-queue");
         ActivityQueue first = new ActivityQueue(dir);

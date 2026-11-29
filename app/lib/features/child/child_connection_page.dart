@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../platform/activity_batch.dart';
 import '../../platform/activity_collector.dart';
+import '../../platform/app_policy_bridge.dart';
+import '../../platform/collection_bridge.dart';
 import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
 import '../parent_home/design.dart';
@@ -123,6 +125,75 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Object? error;
   Map<String, dynamic> capabilities = {};
   bool sending = false;
+  bool _syncingPolicy = false;
+  String? _policyMessage;
+
+  Future<void> _syncAppPolicies() async {
+    setState(() {
+      _syncingPolicy = true;
+      _policyMessage = null;
+    });
+    try {
+      final profile = await widget.connection.get('me');
+      if (profile['role'] != 'child' ||
+          profile['family'] is! Map ||
+          profile['scopes'] is! List ||
+          !(profile['scopes'] as List).contains('usage')) {
+        await AppPolicyBridge().clear();
+        throw StateError('가족 연결과 공유 동의를 확인해 주세요.');
+      }
+      final child = widget.connection.supportId;
+      final scope = widget.connection.activityScope;
+      if (child == null || scope == null) throw StateError('세션을 확인해 주세요.');
+      final status = await CollectionBridge(
+        widget.connection.base.toString(),
+        child,
+        scope: scope,
+      ).status();
+      if (status['enabled'] != true || status['epoch'] is! String) {
+        throw StateError('동의를 확인해 주세요.');
+      }
+      final response = await widget.connection.get('me/app-policies');
+      if (response['policies'] is! List) {
+        throw const FormatException('잘못된 정책 응답');
+      }
+      final result = await AppPolicyBridge().apply(
+        response['policies'] as List,
+        scope: scope,
+        epoch: status['epoch'] as String,
+      );
+      final results = result['results'];
+      final failures = result['releaseFailures'];
+      final allApplied =
+          results is List &&
+          results.every(
+            (item) =>
+                item is Map &&
+                (item['status'] == 'blocked' || item['status'] == 'allowed'),
+          ) &&
+          failures is List &&
+          failures.isEmpty;
+      if (mounted) {
+        setState(
+          () => _policyMessage = result['managed'] != true
+              ? '기기 소유자 권한이 없어 앱 제한을 적용할 수 없어요.'
+              : allApplied
+              ? '앱 사용 설정을 기기에 반영했어요.'
+              : '일부 설정을 적용하지 못했어요. 시간 제한은 아직 지원하지 않아요.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _policyMessage = '앱 사용 설정을 반영하지 못했어요. 기기 관리 권한과 연결 상태를 확인해 주세요.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncingPolicy = false);
+    }
+  }
+
   int uploadGeneration = 0;
   ({String message, bool confirmed})? _uploadResult;
   IcareRequestFailure? _uploadFailure;
@@ -658,6 +729,22 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       title: '기기 상태',
       children: [
         const _ChildStatusRow('가족 연결', '연결됨'),
+        if (joined && consent && !withdrawalPending) ...[
+          const _ChildDivider(),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                _actionButton(
+                  _syncingPolicy ? '앱 설정 확인 중…' : '앱 사용 설정 동기화',
+                  _syncingPolicy ? null : _syncAppPolicies,
+                  secondary: true,
+                ),
+                if (_policyMessage != null) Text(_policyMessage!),
+              ],
+            ),
+          ),
+        ],
         if (canShare && (_collectionStatus?.pendingBatches ?? 0) > 0) ...[
           const _ChildDivider(),
           const _ChildStatusRow('전송 대기', '보낼 기록이 있어요'),

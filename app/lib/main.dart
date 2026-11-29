@@ -14,6 +14,7 @@ import 'features/parent_home/session_store.dart';
 import 'features/settings/theme_preferences.dart';
 import 'platform/activity_batch.dart';
 import 'platform/activity_collector.dart';
+import 'platform/app_policy_bridge.dart';
 import 'platform/collection_bridge.dart';
 import 'platform/collection_runner.dart';
 import 'platform/device_bridge.dart';
@@ -33,6 +34,7 @@ Future<void> collectionWorker(List<String> args) async {
         bridge: CollectionBridge(base, child, scope: scope),
         collector: ActivityCollector(DeviceBridge(), UsageBatchBuilder()),
         client: client,
+        appPolicy: AppPolicyBridge(),
       ).run();
     }
   } finally {

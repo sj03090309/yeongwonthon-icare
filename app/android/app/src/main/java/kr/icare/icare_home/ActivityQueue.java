@@ -48,6 +48,13 @@ final class ActivityQueue {
     Path scope() { return file; }
     boolean enabled() throws IOException { synchronized (lock) { return read().enabled; } }
     String epoch() throws IOException { synchronized (lock) { return read().epoch; } }
+    <T> T withActiveEpoch(String epoch, java.util.function.Supplier<T> operation) throws IOException {
+        synchronized (lock) {
+            State state = read();
+            if (epoch == null || epoch.isEmpty() || !state.enabled || !state.epoch.equals(epoch)) return null;
+            return operation.get();
+        }
+    }
     String enable() throws IOException {
         synchronized (lock) {
             State state = read();

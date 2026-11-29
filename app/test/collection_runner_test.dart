@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:icare_home/features/parent_home/session_store.dart';
 import 'package:icare_home/platform/activity_batch.dart';
 import 'package:icare_home/platform/activity_collector.dart';
+import 'package:icare_home/platform/app_policy_bridge.dart';
 import 'package:icare_home/platform/collection_bridge.dart';
 import 'package:icare_home/platform/collection_runner.dart';
 import 'package:icare_home/platform/device_bridge.dart';
@@ -25,11 +26,127 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('test/collection');
   const deviceChannel = MethodChannel('test/device');
+  const policyChannel = MethodChannel('icare/app_policy');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
     messenger.setMockMethodCallHandler(deviceChannel, null);
+    messenger.setMockMethodCallHandler(policyChannel, null);
+  });
+
+  test('policy sync passes current collection scope and epoch', () async {
+    final scope = CollectionBridge.scopeFor(
+      'https://example.test',
+      'child',
+      'device',
+    );
+    Map<dynamic, dynamic>? applied;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'status' => {
+          'enabled': true,
+          'epoch': 'epoch-123',
+          'withdrawalPending': false,
+        },
+        'send' => 'REVOKED',
+        _ => throw StateError('unexpected call: ${call.method}'),
+      },
+    );
+    messenger.setMockMethodCallHandler(policyChannel, (call) async {
+      expect(call.method, 'apply');
+      applied = call.arguments as Map;
+      return {'managed': true, 'results': [], 'releaseFailures': []};
+    });
+    final runner = CollectionRunner(
+      base: 'https://example.test',
+      childId: 'child',
+      session: MemorySession(),
+      bridge: CollectionBridge(
+        'https://example.test',
+        'child',
+        scope: scope,
+        channel: channel,
+      ),
+      collector: ActivityCollector(
+        DeviceBridge(android: true, channel: deviceChannel),
+        UsageBatchBuilder(),
+      ),
+      appPolicy: AppPolicyBridge(),
+      client: MockClient(
+        (request) async => http.Response(
+          jsonEncode(
+            request.url.path == '/v1/me'
+                ? {
+                    'id': 'child',
+                    'role': 'child',
+                    'family': {'id': 'family'},
+                    'scopes': ['usage'],
+                  }
+                : {
+                    'policies': [
+                      {
+                        'appKey': 'a' * 64,
+                        'mode': 'block',
+                        'dailyLimitMs': null,
+                      },
+                    ],
+                  },
+          ),
+          200,
+        ),
+      ),
+    );
+    expect(await runner.run(), true);
+    expect(applied?['scope'], scope);
+    expect(applied?['epoch'], 'epoch-123');
+    expect((applied?['policies'] as List).single['mode'], 'block');
+  });
+
+  test('withdrawal retries if suspended apps cannot be released', () async {
+    final scope = CollectionBridge.scopeFor(
+      'https://example.test',
+      'child',
+      'device',
+    );
+    var releases = 0;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'status' => {'enabled': false, 'epoch': '', 'withdrawalPending': true},
+        'sendWithdrawal' => 'ACKNOWLEDGED',
+        _ => throw StateError('unexpected call: ${call.method}'),
+      },
+    );
+    messenger.setMockMethodCallHandler(policyChannel, (call) async {
+      expect((call.arguments as Map)['policies'], isEmpty);
+      releases++;
+      return {
+        'releaseFailures': ['unreleased'],
+      };
+    });
+    final runner = CollectionRunner(
+      base: 'https://example.test',
+      childId: 'child',
+      session: MemorySession(),
+      bridge: CollectionBridge(
+        'https://example.test',
+        'child',
+        scope: scope,
+        channel: channel,
+      ),
+      collector: ActivityCollector(
+        DeviceBridge(android: true, channel: deviceChannel),
+        UsageBatchBuilder(),
+      ),
+      appPolicy: AppPolicyBridge(),
+      client: MockClient(
+        (_) async => throw StateError('unexpected network request'),
+      ),
+    );
+    expect(await runner.run(), false);
+    expect(releases, 1);
   });
 
   test('pending withdrawal is retried without restarting collection', () async {
