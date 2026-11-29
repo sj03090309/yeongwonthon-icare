@@ -64,6 +64,99 @@ TextStyle lettering(
   );
 }
 
+class IcareScreenHeading extends StatelessWidget {
+  const IcareScreenHeading(this.title, {super.key, this.action});
+
+  final String title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            title,
+            style: lettering(32, weight: FontWeight.w800, height: 1.2),
+          ),
+        ),
+      ),
+      ?action,
+    ],
+  );
+}
+
+class IcareInsetGroup extends StatelessWidget {
+  const IcareInsetGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Palette.white,
+    borderRadius: BorderRadius.circular(16),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, child) in children.indexed) ...[
+          if (index > 0)
+            const Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: Palette.line,
+            ),
+          child,
+        ],
+      ],
+    ),
+  );
+}
+
+class IcareInsetAction extends StatelessWidget {
+  const IcareInsetAction({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    enabled: onTap != null,
+    button: true,
+    child: ListTile(
+      onTap: onTap,
+      enabled: onTap != null,
+      minTileHeight: 54,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      leading: Icon(icon, size: 21, color: Palette.brand),
+      title: Text(
+        title,
+        style: lettering(
+          16,
+          weight: FontWeight.w700,
+          color: onTap == null ? Palette.muted : Palette.ink,
+        ),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle!, style: lettering(14, color: Palette.muted)),
+      trailing: const Icon(Icons.chevron_right_rounded, color: Palette.muted),
+    ),
+  );
+}
+
 class KoreanText extends StatelessWidget {
   const KoreanText(this.text, {super.key, required this.style});
 
