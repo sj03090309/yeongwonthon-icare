@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../parent_home/design.dart';
 
+const _readFraction = .8;
+
 class AuthReadAlong extends StatefulWidget {
   const AuthReadAlong({super.key, this.enabled = true});
 
@@ -18,15 +20,17 @@ class _AuthReadAlongState extends State<AuthReadAlong>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _headline = '아이의 관심사에서\n대화를 시작해요';
   static final _words = RegExp(r'\S+').allMatches(_headline).toList();
-  static const _pauseBetweenPasses = Duration(seconds: 6);
+  static const _pauseBetweenPasses = Duration(milliseconds: 2300);
 
   late final _highlight = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1760),
+    duration: const Duration(seconds: 2),
+    value: 1,
   );
   Timer? _nextPass;
   bool _visibleWithMotion = false;
   bool _resumed = true;
+  bool _playbackAllowed = false;
 
   bool get _canPlay => widget.enabled && _visibleWithMotion && _resumed;
 
@@ -74,18 +78,15 @@ class _AuthReadAlongState extends State<AuthReadAlong>
   }
 
   void _updatePlayback() {
-    if (!_canPlay) {
+    final canPlay = _canPlay;
+    if (_playbackAllowed == canPlay) return;
+    _playbackAllowed = canPlay;
+    if (canPlay) {
+      _highlight.forward(from: 0);
+    } else {
       _nextPass?.cancel();
       _nextPass = null;
-      _highlight.stop();
-      if (_highlight.value != 1) _highlight.value = 1;
-      return;
-    }
-    if (_highlight.isAnimating) return;
-    if (_highlight.isDismissed) {
-      _highlight.forward();
-    } else {
-      _scheduleNextPass();
+      _highlight.value = 1;
     }
   }
 
@@ -128,16 +129,19 @@ class _AuthReadAlongState extends State<AuthReadAlong>
           textHeightBehavior: textDefaults.textHeightBehavior,
         )..layout(minWidth: width, maxWidth: width);
 
-        final highlights = [
-          for (final word in _words)
+        final highlights = <({int word, Rect bounds})>[
+          for (final (index, word) in _words.indexed)
             for (final box in paragraph.getBoxesForSelection(
               TextSelection(baseOffset: word.start, extentOffset: word.end),
             ))
-              Rect.fromLTRB(
-                (box.left - 4).clamp(0.0, width).toDouble(),
-                box.top + (box.bottom - box.top) * .12,
-                (box.right + 4).clamp(0.0, width).toDouble(),
-                box.bottom - (box.bottom - box.top) * .12,
+              (
+                word: index,
+                bounds: Rect.fromLTRB(
+                  (box.left - 4).clamp(0.0, width).toDouble(),
+                  box.top + (box.bottom - box.top) * .12,
+                  (box.right + 4).clamp(0.0, width).toDouble(),
+                  box.bottom - (box.bottom - box.top) * .12,
+                ),
               ),
         ];
         paragraph.dispose();
@@ -145,21 +149,61 @@ class _AuthReadAlongState extends State<AuthReadAlong>
         return CustomPaint(
           painter: _ReadAlongHighlight(
             progress: _highlight,
-            highlights: highlights,
-            color: Color.lerp(colors.mint, colors.paper, .3)!,
+            highlights: highlights
+                .map((highlight) => highlight.bounds)
+                .toList(),
+            color: Color.lerp(colors.mint, colors.brand, .28)!,
           ),
           child: SizedBox(
             width: width,
             child: Semantics(
               header: true,
-              child: Text(
-                _headline,
-                style: style.copyWith(inherit: false),
-                textAlign: TextAlign.start,
-                textDirection: direction,
-                textScaler: textScaler,
-                locale: locale,
-                textHeightBehavior: textDefaults.textHeightBehavior,
+              child: AnimatedBuilder(
+                animation: _highlight,
+                builder: (context, _) {
+                  final value = _highlight.value;
+                  final activeIndex = highlights.isEmpty
+                      ? _words.length - 1
+                      : highlights[_activeSegment(value, highlights.length)]
+                            .word;
+                  final emphasis = _readEmphasis(value);
+                  return Text.rich(
+                    TextSpan(
+                      children: [
+                        for (final (index, word) in _words.indexed) ...[
+                          if (index > 0)
+                            TextSpan(
+                              text: _headline.substring(
+                                _words[index - 1].end,
+                                word.start,
+                              ),
+                            ),
+                          TextSpan(
+                            text: word.group(0),
+                            style: TextStyle(
+                              color: Color.lerp(
+                                colors.ink,
+                                index == activeIndex
+                                    ? colors.forest
+                                    : index > activeIndex
+                                    ? colors.muted
+                                    : colors.ink,
+                                emphasis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    semanticsLabel: _headline,
+                    style: style.copyWith(inherit: false, color: colors.ink),
+                    textAlign: TextAlign.start,
+                    textDirection: direction,
+                    textScaler: textScaler,
+                    locale: locale,
+                    textHeightBehavior: textDefaults.textHeightBehavior,
+                  );
+                },
               ),
             ),
           ),
@@ -169,9 +213,18 @@ class _AuthReadAlongState extends State<AuthReadAlong>
   }
 }
 
-class _ReadAlongHighlight extends CustomPainter {
-  static const _readFraction = .88;
+double _readPosition(double value, int length) =>
+    (value / _readFraction).clamp(0.0, 1.0) * length;
 
+int _activeSegment(double value, int length) =>
+    _readPosition(value, length).floor().clamp(0, length - 1);
+
+double _readEmphasis(double value) {
+  final fade = ((value - _readFraction) / (1 - _readFraction)).clamp(0.0, 1.0);
+  return 1 - Curves.easeInOut.transform(fade);
+}
+
+class _ReadAlongHighlight extends CustomPainter {
   _ReadAlongHighlight({
     required this.progress,
     required this.highlights,
@@ -190,9 +243,8 @@ class _ReadAlongHighlight extends CustomPainter {
     final value = progress.value;
     if (highlights.isEmpty || value >= 1) return;
 
-    final position =
-        (value / _readFraction).clamp(0.0, 1.0) * highlights.length;
-    final index = position.floor().clamp(0, highlights.length - 1);
+    final position = _readPosition(value, highlights.length);
+    final index = _activeSegment(value, highlights.length);
     final time = (position - index).clamp(0.0, 1.0);
     final travel = (time / .76).clamp(0.0, 1.0);
     final target = highlights[index];
@@ -224,15 +276,10 @@ class _ReadAlongHighlight extends CustomPainter {
       left = lerpDouble(left, right, close)!;
     }
 
-    final fade = ((value - _readFraction) / (1 - _readFraction)).clamp(
-      0.0,
-      1.0,
-    );
-    final opacity = 1 - Curves.easeInOut.transform(fade);
     final shape = Rect.fromLTRB(left, target.top, right, target.bottom);
     canvas.drawRRect(
       RRect.fromRectAndRadius(shape, Radius.circular(target.height * .34)),
-      Paint()..color = color.withValues(alpha: opacity),
+      Paint()..color = color.withValues(alpha: _readEmphasis(value)),
     );
   }
 
