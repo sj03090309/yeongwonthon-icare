@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'features/auth/auth_page.dart';
 import 'features/parent_home/design.dart';
 import 'features/parent_home/parent_home.dart';
 import 'features/parent_home/session_store.dart';
@@ -50,18 +54,36 @@ Future<void> collectionWorker(List<String> args) async {
   }
 }
 
-Future<void> main() async {
+Future<void> main() => runIcareApp(const IcareApp());
+
+Future<void> runIcareApp(IcareApp app) async {
   WidgetsFlutterBinding.ensureInitialized();
   await glass.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-  runApp(const IcareApp());
+  if (app._usesAndroidAuth) {
+    await Supabase.initialize(
+      url: 'https://huwyumreafiiovbhzjhs.supabase.co',
+      publishableKey: 'sb_publishable_3jj8pvjMySYEqW2BiE6Tpg_478Sl7XH',
+    );
+  }
+  runApp(app);
 }
 
 class IcareApp extends StatelessWidget {
   const IcareApp({
     super.key,
     this.designPreview = const bool.fromEnvironment('ICARE_DESIGN_PREVIEW'),
+    this.parentHomeEntry = const bool.fromEnvironment(
+      'ICARE_PARENT_HOME_ENTRY',
+    ),
   });
   final bool designPreview;
+  final bool parentHomeEntry;
+
+  bool get _usesAndroidAuth =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      !designPreview &&
+      !parentHomeEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +96,7 @@ class IcareApp extends StatelessWidget {
       outline: Palette.line,
     );
     return MaterialApp(
-      title: '아이케어 · 부모 홈',
+      title: '아이케어',
       locale: const Locale('ko'),
       supportedLocales: const [Locale('ko')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -103,7 +125,9 @@ class IcareApp extends StatelessWidget {
           ),
         ),
       ),
-      home: ParentHome(designPreview: designPreview),
+      home: _usesAndroidAuth
+          ? const AuthPage()
+          : ParentHome(designPreview: designPreview),
     );
   }
 }
