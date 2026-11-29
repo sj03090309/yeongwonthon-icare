@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:name="reply"
+        android:pivotX="65"
+        android:pivotY="42">
+        <path android:pathData="M54,28 H69 C77.8,28 83,33.5 83,41.5 C83,47.5 79.8,52 75.2,54.4 L77.1,59.4 Q77.5,60.4 76.5,60 L67.6,55.9 H54 C46,55.9 41,50.5 41,42 C41,33.9 46,28 54,28 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="49"
+                    android:startY="27"
+                    android:endX="78"
+                    android:endY="60"
+                    android:startColor="#FFF5DE"
+                    android:endColor="#EBC98C" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M56.5,38.5 H69.5 M60.7,43.5 H69.5"
+            android:strokeColor="#76613B"
+            android:strokeAlpha="0.66"
+            android:strokeLineCap="round"
+            android:strokeWidth="2" />
+    </group>
+    <group
+        android:name="conversation"
+        android:pivotX="49"
+        android:pivotY="59">
+        <path
+            android:pathData="M39.5,42.3 H57.1 C67.6,42.3 74.6,48.9 74.6,58.4 C74.6,67.6 67.7,74.5 58,74.5 H42.5 L34,78.5 Q32.9,79.2 33.3,77.9 L35,73.2 C28.2,70.8 24.7,65.4 24.7,58.3 C24.7,49.1 30.3,42.3 39.5,42.3 Z"
+            android:fillColor="#1F4437" />
+        <path android:pathData="M39.5,44.3 H57.1 C66.4,44.3 72.5,50.2 72.5,58.4 C72.5,66.5 66.3,72.5 58,72.5 H42 L34.2,77.25 L37.5,71.7 C30.1,70.1 26.8,64.7 26.8,58.3 C26.8,50.1 31.6,44.3 39.5,44.3 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="32"
+                    android:startY="45"
+                    android:endX="65"
+                    android:endY="75"
+                    android:startColor="#E4F6E7"
+                    android:endColor="#A4D7B5" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M31.7,52.9 Q34.1,48.6 40.1,48.1 H52"
+            android:strokeColor="#FFFFFF"
+            android:strokeAlpha="0.50"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.2" />
+        <path
+            android:name="typing"
+            android:pathData="M43,58.4 A2.35,2.35 0,1 1,38.3 58.4 A2.35,2.35 0,1 1,43 58.4 Z M51.95,58.4 A2.35,2.35 0,1 1,47.25 58.4 A2.35,2.35 0,1 1,51.95 58.4 Z M60.9,58.4 A2.35,2.35 0,1 1,56.2 58.4 A2.35,2.35 0,1 1,60.9 58.4 Z"
+            android:fillColor="#244D3C" />
+    </group>
+</vector>

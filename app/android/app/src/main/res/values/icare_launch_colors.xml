@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icare_launch_surface">#FCFDFA</color>
+    <color name="icare_launch_icon_well">#244D3C</color>
+</resources>
