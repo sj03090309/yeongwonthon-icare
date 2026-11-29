@@ -162,3 +162,9 @@ IANA `timeZone`을 사용합니다. 사용량 행의 `localDate`는 해당 시�
 최신 기간을 유지한 채 다시 계산합니다. 인증과 앱 연동은 해커톤의 제한된
 테스트 환경을 대상으로 합니다. 검증에는 합성 데이터나 동의한 성인의 테스트
 단말을 사용합니다.
+
+### 주간·월간 확장 리포트
+
+부모는 `GET /v1/children/{childID}/reports/extended?source=live&period=weekly&end=2026-11-29`로 확장 분석을 조회합니다. `source`는 `live` 또는 `synthetic`, `period`는 `weekly` 또는 `monthly`, `end`는 자녀의 현지 날짜 `YYYY-MM-DD`입니다. 주간은 종료일 포함 7일, 월간은 종료일 포함 30일입니다. BLUE 이상은 주간, GOLD는 월간을 이용할 수 있으며 연결된 자녀의 활성 사용량 수집 동의가 필요합니다.
+
+`coverage`는 관측된 날짜 수와 전체 기간, `complete`·`partial`·`unavailable` 품질을 표시합니다. `observedDurationMs`와 `topics`는 관측된 데이터만 집계하며, 모르는 앱은 공개 분류로 묶습니다. `comparison`은 두 기간의 모든 날짜가 완전히 관측되고 시간대가 같을 때만 제공하며, 그렇지 않으면 `null`입니다. 기록이 없는 날을 0으로 간주하지 않습니다. 이 응답은 기존 최신 리포트 캐시를 변경하지 않습니다.
