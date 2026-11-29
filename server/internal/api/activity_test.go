@@ -38,8 +38,11 @@ func testFamily(t *testing.T, s *Server) (string, string, string) {
 	return parent, childID, child
 }
 
+// Keep the sample's observation hour within one completed UTC day.
+var sampleBatchEnd = time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
+
 func sampleBatch(id string, duration int) map[string]any {
-	end := time.Now().UTC().Add(-time.Minute)
+	end := sampleBatchEnd
 	return map[string]any{"batchId": id, "deviceId": "device", "source": "synthetic", "consentVersion": "v1",
 		"period": map[string]any{"from": end.Add(-time.Hour).Format(time.RFC3339), "to": end.Format(time.RFC3339), "timeZone": "UTC"},
 		"usage":  []map[string]any{{"id": "u1", "localDate": end.Format("2006-01-02"), "appKey": "game", "category": "game", "durationMs": duration, "sessionCount": 1, "nightDurationMs": 0, "quality": "estimated"}}}
@@ -73,7 +76,7 @@ func TestActivitySnapshotsConsentAndPrivacy(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("replacement: %d %s", w.Code, w.Body)
 	}
-	day := time.Now().UTC().Format("2006-01-02")
+	day := input["usage"].([]map[string]any)[0]["localDate"].(string)
 	path := fmt.Sprintf("/v1/children/%s/usage?from=%s&to=%s&source=synthetic", childID, day, day)
 	w = callJSON(t, s, http.MethodGet, path, parent, nil)
 	var result struct {
@@ -336,7 +339,8 @@ func TestActivityRejectsDurationBeyondObservedDayInterval(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	_, _, child := testFamily(t, s)
-	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	// Both ends of the interval across midnight must already have elapsed.
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
 	batch := map[string]any{"batchId": "too-long", "deviceId": "device", "source": "synthetic", "consentVersion": "v1", "period": map[string]string{"from": day.Add(23*time.Hour + 30*time.Minute).Format(time.RFC3339), "to": day.Add(24*time.Hour + 30*time.Minute).Format(time.RFC3339), "timeZone": "UTC"}, "usage": []map[string]any{{"id": "u1", "localDate": day.Format("2006-01-02"), "category": "game", "durationMs": 1800001, "quality": "estimated"}}}
 	if w := postJSON(t, s, "/v1/activity/batches", child, batch); w.Code != 422 {
 		t.Fatalf("duration exceeds observed part of day: %d %s", w.Code, w.Body)
