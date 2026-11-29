@@ -55,7 +55,7 @@ void main() {
       ),
     );
 
-    await app.main();
+    await app.runIcareApp(const app.IcareApp(parentHomeEntry: true));
     await tester.pump();
     await waitFor(find.text('내 정보에서 로그인'));
     await tab('내 정보');
@@ -109,7 +109,7 @@ void main() {
 
     // 새 앱 위젯의 세션은 실제 보안 저장소에서 다시 읽는다.
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(const app.IcareApp());
+    await tester.pumpWidget(const app.IcareApp(parentHomeEntry: true));
     await waitFor(find.text('종이 공예'));
     await tab('내 정보');
     await waitFor(find.text('BLUE 이용권'));

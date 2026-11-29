@@ -1,0 +1,550 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../parent_home/design.dart';
+import 'auth_read_along.dart';
+import 'auth_signup_motion.dart';
+
+enum _Screen {
+  login,
+  email,
+  code,
+  password,
+  registered,
+  loginPreview,
+  child;
+
+  int? get signupStep => switch (this) {
+    email => 0,
+    code => 1,
+    password => 2,
+    registered => 3,
+    _ => null,
+  };
+}
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  static const _exampleEmail = 'icare@example.com';
+  static const _examplePassword = 'Icare!2026';
+  static const _exampleCode = '482916';
+  static const _surface = Color(0xFFFCFDFA);
+  static const _fieldSurface = Color(0xFFF0F3EF);
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  final _scroll = ScrollController();
+  final _loginEmail = TextEditingController();
+  final _loginPassword = TextEditingController();
+  final _email = TextEditingController();
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _childCode = TextEditingController();
+  final _codeFocus = FocusNode();
+
+  var _screen = _Screen.login;
+  String? _emailForCode;
+  String? _error;
+  var _codeVerified = false;
+  var _showLoginPassword = false;
+  var _showNewPassword = false;
+  var _editingLogin = false;
+  var _childCodePreviewed = false;
+
+  void _show(_Screen screen) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _screen = screen;
+      _error = null;
+      _editingLogin = false;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (screen == _Screen.code && !_codeVerified) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _screen == _Screen.code) _codeFocus.requestFocus();
+      });
+    }
+  }
+
+  void _back() {
+    switch (_screen) {
+      case _Screen.code:
+        _show(_Screen.email);
+      case _Screen.password:
+        _show(_Screen.code);
+      case _Screen.child:
+        _childCode.clear();
+        _childCodePreviewed = false;
+        _show(_Screen.login);
+      case _Screen.email:
+      case _Screen.registered:
+      case _Screen.loginPreview:
+        _show(_Screen.login);
+      case _Screen.login:
+        break;
+    }
+  }
+
+  void _fail(String message) => setState(() => _error = message);
+
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  void _submitLogin() {
+    if (!_emailPattern.hasMatch(_loginEmail.text.trim())) {
+      _fail('이메일 주소를 확인해 주세요.');
+      return;
+    }
+    if (_loginPassword.text.isEmpty) {
+      _fail('비밀번호를 입력해 주세요.');
+      return;
+    }
+    _loginPassword.clear();
+    _showLoginPassword = false;
+    _show(_Screen.loginPreview);
+  }
+
+  void _requestCode() {
+    final address = _email.text.trim();
+    if (!_emailPattern.hasMatch(address)) {
+      _fail('이메일 주소를 확인해 주세요.');
+      return;
+    }
+    if (_emailForCode != address) {
+      _emailForCode = address;
+      _code.clear();
+      _codeVerified = false;
+      _password.clear();
+      _showNewPassword = false;
+    }
+    _show(_Screen.code);
+  }
+
+  void _verifyCode() {
+    if (_codeVerified) {
+      _show(_Screen.password);
+      return;
+    }
+    if (_code.text != _exampleCode) {
+      _fail(
+        _code.text.length < _exampleCode.length
+            ? '인증번호 6자리를 입력해 주세요.'
+            : '코드가 달라요. 아래의 예시 코드를 입력해 주세요.',
+      );
+      _codeFocus.requestFocus();
+      return;
+    }
+    _codeFocus.unfocus();
+    setState(() {
+      _codeVerified = true;
+      _error = null;
+    });
+  }
+
+  void _register() {
+    if (authPasswordScore(_password.text) < 4) {
+      _fail('위의 비밀번호 조건을 모두 채워 주세요.');
+      return;
+    }
+    _email.clear();
+    _code.clear();
+    _password.clear();
+    _emailForCode = null;
+    _codeVerified = false;
+    _showNewPassword = false;
+    _show(_Screen.registered);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _loginEmail.dispose();
+    _loginPassword.dispose();
+    _email.dispose();
+    _code.dispose();
+    _password.dispose();
+    _childCode.dispose();
+    _codeFocus.dispose();
+    super.dispose();
+  }
+
+  Widget _field({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    TextInputType? keyboard,
+    bool? passwordVisible,
+    VoidCallback? togglePassword,
+    VoidCallback? submit,
+    ValueChanged<String>? onChanged,
+  }) => TextField(
+    controller: controller,
+    keyboardType: keyboard,
+    textInputAction: submit == null
+        ? TextInputAction.next
+        : TextInputAction.done,
+    obscureText: passwordVisible == false,
+    autocorrect: passwordVisible == null && keyboard == null,
+    enableSuggestions: passwordVisible == null,
+    style: lettering(16),
+    onChanged: onChanged ?? (_) => _clearError(),
+    onSubmitted: submit == null ? null : (_) => submit(),
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      labelStyle: lettering(15, color: Palette.muted),
+      hintStyle: lettering(16, color: Palette.muted),
+      filled: true,
+      fillColor: _fieldSurface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Palette.brand, width: 1.25),
+      ),
+      suffixIcon: togglePassword == null
+          ? null
+          : IconButton(
+              onPressed: togglePassword,
+              tooltip: passwordVisible == true ? '비밀번호 숨기기' : '비밀번호 보기',
+              color: Palette.muted,
+              icon: Icon(
+                passwordVisible == true
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 21,
+              ),
+            ),
+    ),
+  );
+
+  Widget _primary(String label, VoidCallback action) => SizedBox(
+    width: double.infinity,
+    child: FilledButton(
+      onPressed: action,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 54),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+        backgroundColor: Palette.forest,
+        foregroundColor: Palette.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+        textStyle: lettering(16, weight: FontWeight.w700),
+      ),
+      child: Text(label, textAlign: TextAlign.center),
+    ),
+  );
+
+  Widget _link(String label, VoidCallback action, {bool example = false}) =>
+      TextButton(
+        onPressed: action,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          foregroundColor: example ? Palette.muted : Palette.forest,
+          textStyle: lettering(example ? 13 : 15, weight: FontWeight.w600),
+        ),
+        child: Text(label, textAlign: TextAlign.center),
+      );
+
+  Widget _heading(String title, String detail) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: lettering(30, weight: FontWeight.w800, height: 1.2),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(detail, style: lettering(15, color: Palette.muted)),
+      const SizedBox(height: 26),
+    ],
+  );
+
+  Widget _message(String message) => Padding(
+    padding: const EdgeInsets.only(top: 10, bottom: 3),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: lettering(14, color: const Color(0xFF9A3638)),
+      ),
+    ),
+  );
+
+  Widget _login() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AuthReadAlong(
+        enabled: !_editingLogin && MediaQuery.viewInsetsOf(context).bottom == 0,
+      ),
+      const SizedBox(height: 36),
+      Focus(
+        canRequestFocus: false,
+        onFocusChange: (value) {
+          if (mounted && _screen == _Screen.login && _editingLogin != value) {
+            setState(() => _editingLogin = value);
+          }
+        },
+        child: Column(
+          children: [
+            _field(
+              controller: _loginEmail,
+              label: '이메일',
+              hint: '이메일 주소',
+              keyboard: TextInputType.emailAddress,
+            ),
+            const SizedBox(height: 12),
+            _field(
+              controller: _loginPassword,
+              label: '비밀번호',
+              hint: '비밀번호 입력',
+              passwordVisible: _showLoginPassword,
+              togglePassword: () =>
+                  setState(() => _showLoginPassword = !_showLoginPassword),
+              submit: _submitLogin,
+            ),
+          ],
+        ),
+      ),
+      if (_error case final message?) _message(message),
+      const SizedBox(height: 18),
+      _primary('로그인', _submitLogin),
+      const SizedBox(height: 6),
+      Center(
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            _link('회원가입', () => _show(_Screen.email)),
+            _link('자녀 기기 연결', () => _show(_Screen.child)),
+          ],
+        ),
+      ),
+      Center(
+        child: _link('예시 계정 입력', () {
+          _loginEmail.text = _exampleEmail;
+          _loginPassword.text = _examplePassword;
+          _clearError();
+        }, example: true),
+      ),
+    ],
+  );
+
+  Widget _content() => switch (_screen) {
+    _Screen.login => _login(),
+    _Screen.email => _panel(
+      title: '이메일로 시작해요',
+      detail: '부모 계정으로 사용할 이메일을 입력해 주세요.',
+      content: _field(
+        controller: _email,
+        label: '이메일',
+        hint: '이메일 주소',
+        keyboard: TextInputType.emailAddress,
+        submit: _requestCode,
+      ),
+      actionLabel: '인증 코드 받기',
+      action: _requestCode,
+      example: _link('예시 이메일 입력', () {
+        _email.text = _exampleEmail;
+        _clearError();
+      }, example: true),
+    ),
+    _Screen.code => _panel(
+      title: '이메일을 확인해요',
+      detail: '${_emailForCode ?? ''}의 예시 인증번호를 입력해 주세요.',
+      content: AuthOtpField(
+        controller: _code,
+        focusNode: _codeFocus,
+        verified: _codeVerified,
+        onChanged: (_) => _clearError(),
+        onSubmitted: (_) => _verifyCode(),
+      ),
+      actionLabel: _codeVerified ? '비밀번호 만들기' : '인증 확인',
+      action: _verifyCode,
+      example: _codeVerified
+          ? null
+          : _link('예시 코드 $_exampleCode 입력', () {
+              _code.text = _exampleCode;
+              _clearError();
+            }, example: true),
+    ),
+    _Screen.password => _panel(
+      title: '비밀번호를 만들어요',
+      detail: '로그인에 사용할 비밀번호를 입력해 보세요.',
+      content: Column(
+        children: [
+          _field(
+            controller: _password,
+            label: '새 비밀번호',
+            hint: '비밀번호 입력',
+            passwordVisible: _showNewPassword,
+            togglePassword: () =>
+                setState(() => _showNewPassword = !_showNewPassword),
+            submit: _register,
+          ),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _password,
+            builder: (_, value, _) =>
+                AuthPasswordStrength(password: value.text),
+          ),
+        ],
+      ),
+      actionLabel: '회원가입 완료',
+      action: _register,
+      example: _link('예시 비밀번호 입력', () {
+        _password.text = _examplePassword;
+        _clearError();
+      }, example: true),
+    ),
+    _Screen.registered => _panel(
+      title: '가입 흐름을 완료했어요',
+      detail: '부모 계정 만들기 미리보기를 마쳤어요.',
+      actionLabel: '처음으로',
+      action: () => _show(_Screen.login),
+    ),
+    _Screen.loginPreview => _panel(
+      title: '로그인 화면을 확인했어요',
+      detail: '예시 계정으로 로그인 화면 전환을 확인할 수 있어요.',
+      actionLabel: '처음으로',
+      action: () => _show(_Screen.login),
+    ),
+    _Screen.child => _panel(
+      title: '자녀 기기 연결',
+      detail: '부모 앱에서 받은 가족 코드를 입력해 보세요.',
+      content: _field(
+        controller: _childCode,
+        label: '가족 코드',
+        hint: '가족 코드 입력',
+        submit: _previewChildCode,
+      ),
+      actionLabel: '연결 확인',
+      action: _previewChildCode,
+      example: _childCodePreviewed
+          ? Semantics(
+              liveRegion: true,
+              child: Text(
+                '가족 코드 입력 화면의 미리보기예요.',
+                style: lettering(14, color: Palette.muted),
+              ),
+            )
+          : null,
+    ),
+  };
+
+  void _previewChildCode() {
+    if (_childCode.text.trim().isEmpty) {
+      _fail('가족 코드를 입력해 주세요.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    _childCode.clear();
+    setState(() {
+      _childCodePreviewed = true;
+      _error = null;
+    });
+  }
+
+  Widget _panel({
+    required String title,
+    required String detail,
+    Widget? content,
+    required String actionLabel,
+    required VoidCallback action,
+    Widget? example,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _heading(title, detail),
+      ?content,
+      if (_error case final message?) _message(message),
+      if (content != null) const SizedBox(height: 18),
+      _primary(actionLabel, action),
+      if (example != null) ...[
+        const SizedBox(height: 6),
+        Center(child: example),
+      ],
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final signupStep = _screen.signupStep;
+    final showBack = _screen != _Screen.login;
+
+    return PopScope(
+      canPop: !showBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        backgroundColor: _surface,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 426),
+              child: ListView(
+                controller: _scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: EdgeInsets.fromLTRB(26, showBack ? 12 : 54, 26, 24),
+                children: [
+                  if (showBack)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: BackButton(
+                        color: Palette.forest,
+                        onPressed: _back,
+                      ),
+                    ),
+                  if (signupStep != null) ...[
+                    const SizedBox(height: 14),
+                    AuthStepProgress(step: signupStep),
+                    const SizedBox(height: 32),
+                  ] else if (showBack)
+                    const SizedBox(height: 24),
+                  AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeIn,
+                    layoutBuilder: (current, _) =>
+                        current ?? const SizedBox.shrink(),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: reduceMotion
+                              ? Offset.zero
+                              : const Offset(0, .025),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey(_screen),
+                      child: _content(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
