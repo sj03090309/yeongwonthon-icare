@@ -101,8 +101,11 @@ func buildReportForDay(rows, history []usageRow, source string, end time.Time, h
 		if row.DurationMs == nil || *row.DurationMs == 0 {
 			continue
 		}
-		topic, category := publicTopic(row)
+		topic, category := reportTopic(row)
 		key := topic
+		if row.AppName != "" {
+			key = "app:" + row.AppKey
+		}
 		g := groups[key]
 		if g == nil {
 			g = &group{key: topic, category: category, days: map[string]bool{}, specific: topic != category}
@@ -484,7 +487,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, u user, 
 	}
 	if callModel {
 		modelData := modelInput(rows, end, result.Situation["kind"].(string), result.modelComparison)
-		modelData.primaryTopic = result.Interests[0].Keyword
+		modelData.primaryTopic = result.Interests[0].Category
 		output, modelErr := s.config.Analyzer.Analyze(r.Context(), modelData)
 		if modelErr == nil {
 			result, modelErr = enrichReport(result, rows, output)

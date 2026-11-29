@@ -510,15 +510,15 @@ func TestUnchangedSnapshotDoesNotTriggerAnotherModelCall(t *testing.T) {
 	}
 }
 
-func TestKnownPublicAppCanProduceSpecificTopic(t *testing.T) {
+func TestModelSeesCategoryWhileReportShowsApp(t *testing.T) {
 	duration := int64(3600000)
-	rows := []usageRow{{ID: "u1", AppKey: "com.mojang.minecraftpe", Category: "game", DurationMs: &duration}}
+	rows := []usageRow{{ID: "u1", AppKey: "private-key", AppName: "마인크래프트", Category: "game", DurationMs: &duration}}
 	input := modelInput(rows, time.Now(), "insufficient_baseline", nil)
-	if len(input.Candidates) != 1 || input.Candidates[0] != "마인크래프트" {
+	if len(input.Candidates) != 1 || input.Candidates[0] != "게임" {
 		t.Fatalf("candidates: %+v", input.Candidates)
 	}
 	base := buildReport(rows, nil, "synthetic", time.Now().UTC())
-	output := ModelOutput{Interests: []ModelInterest{{Keyword: "마인크래프트", Category: "게임", EvidenceIDs: []string{"e1"}, Description: "마인크래프트 이용이 관측되었습니다."}}, Actions: []ModelAction{}, RelatedTopics: []string{"마인크래프트"}, Limits: []string{}}
+	output := ModelOutput{Interests: []ModelInterest{}, Actions: []ModelAction{}, RelatedTopics: []string{}, Limits: []string{}}
 	result, err := enrichReport(base, rows, output)
 	if err != nil || len(result.Interests) != 1 || result.Interests[0].Keyword != "마인크래프트" || result.Interests[0].Score != 100 {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -592,7 +592,7 @@ func TestModelEnrichmentKeepsServerTopicRanking(t *testing.T) {
 	rows := []usageRow{
 		{ID: "a", LocalDate: "2026-11-26", AppKey: "private-a", Category: "game", DurationMs: &duration},
 		{ID: "b", LocalDate: "2026-11-27", AppKey: "private-b", Category: "game", DurationMs: &duration},
-		{ID: "c", LocalDate: "2026-11-27", AppKey: "minecraft", Category: "game", DurationMs: &duration},
+		{ID: "c", LocalDate: "2026-11-27", AppKey: "minecraft", AppName: "마인크래프트", Category: "game", DurationMs: &duration},
 	}
 	base := buildReport(rows, nil, "synthetic", time.Now())
 	if len(base.Interests) != 2 || base.Interests[0].Keyword != "게임" || base.Interests[0].Score != 100 || len(base.Interests[0].EvidenceIDs) != 2 {

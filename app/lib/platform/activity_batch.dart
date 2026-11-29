@@ -3,38 +3,25 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 class PublicApp {
-  const PublicApp(this.label, this.category);
+  const PublicApp(this.key, this.label, this.category);
+  final String key;
   final String label;
   final String category;
 }
 
 class UsageBatchBuilder {
-  UsageBatchBuilder({required Map<String, PublicApp> publicApps})
-    : _publicApps = Map.unmodifiable({
-        ...publicApps,
-        'com.mojang.minecraftpe': const PublicApp('minecraft', 'game'),
-        'com.roblox.client': const PublicApp('roblox', 'game'),
-        'com.supercell.brawlstars': const PublicApp('brawlstars', 'game'),
-        'com.google.android.apps.youtube.kids': const PublicApp(
-          'youtube_kids',
-          'content',
-        ),
-        'com.nhn.android.webtoon': const PublicApp('naver_webtoon', 'content'),
-        'com.duolingo': const PublicApp('duolingo', 'education'),
-        'com.google.android.youtube': const PublicApp('youtube', 'content'),
-      }) {
-    final labels = <String>{};
-    for (final app in _publicApps.values) {
-      if (app.label.isEmpty ||
-          app.label.length > 200 ||
-          !const {'game', 'education', 'content'}.contains(app.category) ||
-          !labels.add(app.label)) {
-        throw ArgumentError('invalid public application configuration');
-      }
-    }
-  }
-
-  final Map<String, PublicApp> _publicApps;
+  static const _categories = {
+    'game',
+    'audio',
+    'video',
+    'image',
+    'social',
+    'news',
+    'maps',
+    'productivity',
+    'accessibility',
+    'other',
+  };
 
   Map<String, dynamic> build({
     required String deviceId,
@@ -82,13 +69,35 @@ class UsageBatchBuilder {
           (sessions != null && (sessions is! int || sessions < 0))) {
         throw const FormatException('invalid usage row');
       }
-      final app = _publicApps[appId];
+      final rawCategory = row['category'];
+      final category =
+          rawCategory is String && _categories.contains(rawCategory)
+          ? rawCategory
+          : 'other';
+      final categorySource =
+          row['categorySource'] == 'android_os' && category != 'other'
+          ? 'android_os'
+          : 'unavailable';
+      final rawName = row['appName'];
+      final name = rawName is String
+          ? rawName.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '').trim()
+          : '';
+      final app = name.isEmpty || name.length > 100
+          ? null
+          : PublicApp(
+              sha256.convert(utf8.encode(appId)).toString(),
+              name,
+              category,
+            );
       if (!seen.add(jsonEncode([date, appId]))) {
         throw const FormatException('duplicate application snapshot');
       }
       final key =
-          '$date\u0000${app == null ? 'category:other' : 'app:${app.label}'}';
-      final group = groups.putIfAbsent(key, () => _Group(date, app));
+          '$date\u0000${app == null ? 'category:$category' : 'app:${app.key}'}';
+      final group = groups.putIfAbsent(
+        key,
+        () => _Group(date, app, category, categorySource),
+      );
       group.add(
         duration,
         sessions as int?,
@@ -191,9 +200,11 @@ class UsageBatchBuilder {
 }
 
 class _Group {
-  _Group(this.date, this.app);
+  _Group(this.date, this.app, this.category, this.categorySource);
   final String date;
   final PublicApp? app;
+  final String category;
+  final String categorySource;
   int duration = 0;
   int sessions = 0;
   int night = 0;
@@ -246,8 +257,10 @@ class _Group {
   Map<String, dynamic> toJson(String id, String quality) => {
     'id': id,
     'localDate': date,
-    if (app != null) 'appKey': app!.label,
-    'category': app?.category ?? 'other',
+    if (app != null) 'appKey': app!.key,
+    if (app != null) 'appName': app!.label,
+    'category': category,
+    'categorySource': categorySource,
     'durationMs': duration,
     'sessionCount': sessionsKnown ? sessions : null,
     'nightDurationMs': nightKnown ? night : null,

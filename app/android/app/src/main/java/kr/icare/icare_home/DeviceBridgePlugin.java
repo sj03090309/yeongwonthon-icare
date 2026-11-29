@@ -284,6 +284,9 @@ final class DeviceBridgePlugin implements MethodChannel.MethodCallHandler, AutoC
                     }
                 }
                 UsageIntervals.Result data = UsageIntervals.aggregate(events, from, to, zone);
+                for (Map<String, Object> row : data.rows) {
+                    AppMetadata.enrich(context.getPackageManager(), row);
+                }
                 Map<String, Object> period = new LinkedHashMap<>();
                 period.put("fromUtcMs", from);
                 period.put("toUtcMs", to);

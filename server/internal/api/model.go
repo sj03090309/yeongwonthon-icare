@@ -62,13 +62,18 @@ type GeminiAnalyzer struct {
 	Model  string
 }
 
-const minecraftTopic = "마인크래프트"
+var publicCategories = map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "audio": "음악·오디오", "image": "사진·이미지", "news": "뉴스", "maps": "지도", "productivity": "생산성", "accessibility": "접근성", "other": "기타"}
 
-var publicCategories = map[string]string{"game": "게임", "education": "교육", "video": "영상", "social": "소셜", "browser": "인터넷", "other": "기타"}
+// App names are shown only in family reports, not sent to a model provider.
+func reportTopic(row usageRow) (string, string) {
+	_, category := publicTopic(row)
+	if row.AppName != "" {
+		return row.AppName, category
+	}
+	return publicTopic(row)
+}
 
-// Only curated public app identifiers may become specific topics. Unknown
-// identifiers are never sent to the model. The Minecraft package is listed at
-// https://play.google.com/store/apps/details?id=com.mojang.minecraftpe.
+// Model input contains only general categories, never device app identities.
 func publicTopic(row usageRow) (string, string) {
 	categoryKey := row.Category
 	if categoryKey == "content" {
@@ -77,20 +82,6 @@ func publicTopic(row usageRow) (string, string) {
 	category := publicCategories[categoryKey]
 	if category == "" {
 		category = publicCategories["other"]
-	}
-	if categoryKey == "game" && (row.AppKey == "com.mojang.minecraftpe" || strings.EqualFold(row.AppKey, "Minecraft")) {
-		return minecraftTopic, category
-	}
-	known := map[string]struct{ category, label string }{
-		"roblox":        {"game", "로블록스"},
-		"brawlstars":    {"game", "브롤스타즈"},
-		"youtube_kids":  {"content", "유튜브 키즈"},
-		"naver_webtoon": {"content", "네이버 웹툰"},
-		"duolingo":      {"education", "듀오링고"},
-		"youtube":       {"content", "유튜브"},
-	}
-	if app, ok := known[row.AppKey]; ok && row.Category == app.category {
-		return app.label, category
 	}
 	return category, category
 }

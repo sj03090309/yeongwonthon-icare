@@ -194,8 +194,8 @@ func TestPublicAppAliasesAreGroupedIntoOneTopic(t *testing.T) {
 	duration := int64(3600000)
 	sessions := int64(1)
 	rows := []usageRow{
-		{ID: "u1", LocalDate: "2026-11-27", AppKey: "minecraft", Category: "game", DurationMs: &duration, SessionCount: &sessions},
-		{ID: "u2", LocalDate: "2026-11-28", AppKey: "com.mojang.minecraftpe", Category: "game", DurationMs: &duration, SessionCount: &sessions},
+		{ID: "u1", LocalDate: "2026-11-27", AppKey: "minecraft", AppName: "마인크래프트", Category: "game", DurationMs: &duration, SessionCount: &sessions},
+		{ID: "u2", LocalDate: "2026-11-28", AppKey: "minecraft", AppName: "마인크래프트", Category: "game", DurationMs: &duration, SessionCount: &sessions},
 	}
 	result := buildReport(rows, nil, "synthetic", time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
 	if len(result.Interests) != 1 || result.Interests[0].Keyword != "마인크래프트" || len(result.Interests[0].EvidenceIDs) != 2 || result.Interests[0].Score != 100 {
@@ -215,7 +215,7 @@ func TestInterestConfidenceUsesObservedDaysAndTopicSpecificity(t *testing.T) {
 		t.Run(fmt.Sprintf("%s-%d", tc.app, tc.days), func(t *testing.T) {
 			rows := make([]usageRow, 0, tc.days)
 			for i := 0; i < tc.days; i++ {
-				rows = append(rows, usageRow{ID: fmt.Sprintf("u%d", i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), AppKey: tc.app, Category: "game", DurationMs: &duration})
+				rows = append(rows, usageRow{ID: fmt.Sprintf("u%d", i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), AppKey: tc.app, AppName: map[string]string{"minecraft": "마인크래프트"}[tc.app], Category: "game", DurationMs: &duration})
 			}
 			got := buildReport(rows, nil, "synthetic", end)
 			if len(got.Interests) != 1 || got.Interests[0].Confidence != tc.want {
@@ -231,7 +231,7 @@ func TestModelEnrichmentPreservesInterestConfidence(t *testing.T) {
 	rows := make([]usageRow, 0, 7)
 	ids := make([]string, 0, 7)
 	for i := 0; i < 7; i++ {
-		rows = append(rows, usageRow{ID: fmt.Sprintf("u%d", i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), AppKey: "minecraft", Category: "game", DurationMs: &duration})
+		rows = append(rows, usageRow{ID: fmt.Sprintf("u%d", i), LocalDate: end.AddDate(0, 0, -i).Format("2006-01-02"), AppKey: "minecraft", AppName: "마인크래프트", Category: "game", DurationMs: &duration})
 		ids = append(ids, fmt.Sprintf("e%d", i+1))
 	}
 	base := buildReport(rows, nil, "synthetic", end)
@@ -457,10 +457,10 @@ func TestPartialSameTimeComparisonIsClearlyQualified(t *testing.T) {
 
 func TestCuratedPublicTopics(t *testing.T) {
 	for _, tc := range []struct{ key, category, topic string }{
-		{"roblox", "game", "로블록스"},
-		{"brawlstars", "game", "브롤스타즈"},
-		{"youtube_kids", "content", "유튜브 키즈"},
-		{"naver_webtoon", "content", "네이버 웹툰"}, {"duolingo", "education", "듀오링고"}, {"youtube", "content", "유튜브"},
+		{"roblox", "game", "게임"},
+		{"brawlstars", "game", "게임"},
+		{"youtube_kids", "content", "영상"},
+		{"naver_webtoon", "content", "영상"}, {"duolingo", "education", "교육"}, {"youtube", "content", "영상"},
 	} {
 		topic, _ := publicTopic(usageRow{AppKey: tc.key, Category: tc.category})
 		if topic != tc.topic {
@@ -487,7 +487,7 @@ func TestPartialLiveSnapshotsThroughActivityAPI(t *testing.T) {
 		if i == 0 {
 			duration = 5400000
 		}
-		row := map[string]any{"id": fmt.Sprintf("row-%d", i), "localDate": date.Format("2006-01-02"), "appKey": "roblox", "category": "game", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}, "quality": "partial", "comparison": map[string]any{"until": "15:00", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}}}
+		row := map[string]any{"id": fmt.Sprintf("row-%d", i), "localDate": date.Format("2006-01-02"), "appKey": "roblox", "appName": "로블록스", "category": "game", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}, "quality": "partial", "comparison": map[string]any{"until": "15:00", "durationMs": duration, "nightDurationMs": 0, "timeBands": map[string]int{"morning": duration}}}
 		end := date.Add(24 * time.Hour)
 		if i == 0 {
 			end = date.Add(15 * time.Hour)

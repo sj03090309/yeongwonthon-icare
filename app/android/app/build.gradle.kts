@@ -27,7 +27,9 @@ for (mode in listOf("Release", "Profile")) {
             )
         }
     }
-    tasks.matching { it.name == "compileFlutterBuild$mode" }.configureEach {
+    tasks.matching {
+        it.name == "pre${mode}Build" || it.name == "compileFlutterBuild$mode"
+    }.configureEach {
         dependsOn(validateApi)
     }
 }

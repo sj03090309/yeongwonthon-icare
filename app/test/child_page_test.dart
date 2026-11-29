@@ -235,6 +235,9 @@ void main() {
                     {
                       'localDate': '2026-11-28',
                       'appId': 'com.roblox.client',
+                      'appName': 'Roblox',
+                      'category': 'game',
+                      'categorySource': 'android_os',
                       'durationMs': 1000,
                       'nightDurationMs': 0,
                       'timeBands': {'morning': 1000},
@@ -267,7 +270,7 @@ void main() {
 
                 final usage = batch['usage'] as List;
                 final known = usage.singleWhere(
-                  (row) => row['appKey'] == 'roblox',
+                  (row) => row['appName'] == 'Roblox',
                 );
                 expect(known['category'], 'game');
                 expect(known['comparison']['until'], '11:59');

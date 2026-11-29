@@ -54,11 +54,11 @@ prompt=$(cat)
 case "$prompt" in
   *private-*|*2222222*|*1999999*|*durationMs*|*dayOffset*|*evidenceId*|*candidates*|*YouTube*) exit 1 ;;
 esac
-for topic in 게임 기타 교육 마인크래프트 소셜 영상 인터넷; do
+for topic in 게임 기타 교육 소셜 영상 인터넷 음악·오디오 사진·이미지 뉴스 지도 생산성 접근성; do
   case "$prompt" in *"$topic"*) ;; *) exit 1 ;; esac
 done
 cat > "$answer" <<'JSON'
-{"게임":"어떤 게임을 같이 해 보고 싶어?","교육":"다음에 어떤 걸 배워 보고 싶어?","기타":"오늘 어떤 일이 기억에 남아?","마인크래프트":"마인크래프트에서 어떤 집을 만들어 보고 싶어?","소셜":"친구와 어떤 이야기를 나누고 싶어?","영상":"우리 같이 어떤 영상을 보고 싶어?","인터넷":"요즘 찾아보고 싶은 게 있어?"}
+{"게임":"어떤 게임을 같이 해 보고 싶어?","교육":"다음에 어떤 걸 배워 보고 싶어?","기타":"오늘 어떤 일이 기억에 남아?","소셜":"친구와 어떤 이야기를 나누고 싶어?","영상":"우리 같이 어떤 영상을 보고 싶어?","인터넷":"요즘 찾아보고 싶은 게 있어?","음악·오디오":"어떤 음악을 같이 들어 볼까?","사진·이미지":"어떤 사진을 같이 볼까?","뉴스":"요즘 어떤 소식이 궁금해?","지도":"어디에 가 보고 싶어?","생산성":"어떤 일을 함께 해 볼까?","접근성":"어떤 도움이 필요해?"}
 JSON
 `)
 	analyzer, err := NewCodexAnalyzer(fixture, "")
@@ -75,7 +75,7 @@ JSON
 		source, appKey, category, question string
 		duration                           int
 	}{
-		{"live", "Minecraft", "game", "마인크래프트에서 어떤 집을 만들어 보고 싶어?", 2222222},
+		{"live", "Minecraft", "game", "어떤 게임을 같이 해 보고 싶어?", 2222222},
 		{"synthetic", "YouTube", "content", "우리 같이 어떤 영상을 보고 싶어?", 1999999},
 	} {
 		batch := codexFixtureBatch("private-"+fixture.source, fixture.duration)

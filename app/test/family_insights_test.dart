@@ -63,12 +63,12 @@ void main() {
                 'usage': [
                   {
                     'localDate': r.url.queryParameters['to'],
-                    'appKey': '읽기',
+                    'appKey': 'reading-key', 'appName': '읽기',
                     'durationMs': 84000,
                   },
                   {
                     'localDate': r.url.queryParameters['to'],
-                    'appKey': '관측되지 않은 시간',
+                    'appKey': 'unobserved-key', 'appName': '관측되지 않은 시간',
                     'durationMs': null,
                   },
                   {
@@ -81,7 +81,7 @@ void main() {
                         .subtract(const Duration(days: 2))
                         .toIso8601String()
                         .substring(0, 10),
-                    'appKey': '시간 미확인 앱',
+                    'appKey': 'unknown-key', 'appName': '시간 미확인 앱',
                     'durationMs': null,
                   },
                 ],
