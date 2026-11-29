@@ -1,0 +1,27 @@
+app = "gentle-aurora-518"
+primary_region = "nrt"
+
+[env]
+  ICARE_LISTEN_ADDR = "0.0.0.0:8000"
+  ICARE_DB_PATH = "/data/icare.sqlite3"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+
+[mounts]
+  source = "icare_data"
+  destination = "/data"
+
+[[vm]]
+  memory = "256mb"
+  cpu_kind = "shared"
+  cpus = 1

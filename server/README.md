@@ -34,6 +34,45 @@ Android에서 수집한 앱 이름과 OS 분류를 가족의 사용 기록과 �
 설정 이름은 저장소 루트의 `.env.example`을 참고하세요. 이 파일은 자동으로
 읽지 않으므로 실행 환경에서 변수를 직접 설정해야 합니다.
 
+## Fly.io 테스트 서버
+
+테스트 API는 `https://gentle-aurora-518.fly.dev`에서 제공하며 상태는
+`GET /health`로 확인합니다. Fly.io 앱 이름은 `gentle-aurora-518`, 리전은
+도쿄(`nrt`)입니다. 단일 256MB 인스턴스가 실행되고 `icare_data` 볼륨의
+`/data/icare.sqlite3`에 데이터가 저장됩니다. 볼륨은 별도로 백업해야 하며,
+단일 인스턴스 구성은 배포 중 중단될 수 있습니다.
+
+서버를 배포하려면 `server` 디렉터리에서 Fly.io CLI로 로그인한 뒤 다음을
+실행합니다. `fly.toml`의 앱과 볼륨은 이미 생성된 Fly.io 리소스를 가리킵니다.
+
+```powershell
+flyctl deploy --remote-only --ha=false
+flyctl status --app gentle-aurora-518
+```
+
+부모 Android 로그인은 앱에 설정된 Supabase 프로젝트
+`https://huwyumreafiiovbhzjhs.supabase.co`를 사용합니다. 서버의
+`ICARE_SUPABASE_URL`과 `ICARE_SUPABASE_PUBLISHABLE_KEY`를 동일 프로젝트의
+URL과 publishable key로 설정해야 합니다. publishable key는 앱의
+`app/lib/main.dart`에서 확인할 수 있으며, 관리용 키나 계정 비밀번호, Fly.io
+토큰은 저장소에 기록하지 않습니다. 설정은 다음처럼 환경 변수에 값을 준비해
+Fly.io에 전달합니다.
+
+```powershell
+flyctl secrets set "ICARE_SUPABASE_URL=$env:ICARE_SUPABASE_URL" "ICARE_SUPABASE_PUBLISHABLE_KEY=$env:ICARE_SUPABASE_PUBLISHABLE_KEY" --app gentle-aurora-518
+```
+
+Android 릴리스 앱은 서버 주소를 빌드 시 지정합니다. 이미 설치된 앱의 주소는
+자동으로 바뀌지 않습니다.
+
+```powershell
+flutter build apk --release --dart-define=ICARE_API_BASE_URL=https://gentle-aurora-518.fly.dev
+```
+
+위 Flutter 명령은 `app` 디렉터리에서 실행합니다. 서버는 상시 실행으로 설정되어
+있으며, Fly.io 사용량과 무료 한도 초과 시 과금 조건은 계정에서 확인합니다.
+이 배포는 제한된 테스트 환경용입니다.
+
 ### 앱 분류 후속 로드맵
 
 현재 Android OS 분류를 기준으로 제공하며, 다음 항목은 아직 구현하거나
