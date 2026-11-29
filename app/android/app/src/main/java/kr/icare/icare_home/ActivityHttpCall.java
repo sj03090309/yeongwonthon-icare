@@ -11,7 +11,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ActivityHttpCall implements ActivityUpload.Call {
     static final class HttpFailure extends IOException {
         final int status;
-        HttpFailure(int status) { super("activity upload returned HTTP " + status); this.status = status; }
+        final String body;
+        HttpFailure(int status, String body) { super("activity upload returned HTTP " + status); this.status = status; this.body = body; }
+        boolean permanentlyRejected() { return ActivityHttpCall.permanentlyRejected(status, body); }
+    }
+    static boolean permanentlyRejected(int status, String body) {
+        try {
+            JSONObject error = new JSONObject(body).optJSONObject("error");
+            String code = error == null ? "" : error.optString("code");
+            return (status == 422 && "INVALID_REQUEST".equals(code)) || (status == 409 && "CONFLICT".equals(code));
+        } catch (JSONException ignored) { return false; }
     }
     private final HttpURLConnection connection;
     private final String token, batchId;
@@ -52,7 +61,19 @@ final class ActivityHttpCall implements ActivityUpload.Call {
             }
             checkCancelled();
             int status = connection.getResponseCode();
-            if (status != 200) throw new HttpFailure(status);
+            if (status != 200) {
+                ByteArrayOutputStream errorBody = new ByteArrayOutputStream();
+                InputStream errorStream = connection.getErrorStream();
+                if (errorStream != null) try (InputStream in = errorStream) {
+                    byte[] buffer = new byte[4096]; int count;
+                    while ((count = in.read(buffer)) != -1) {
+                        checkCancelled();
+                        if (errorBody.size() + count > 65536) throw new IOException("activity response too large");
+                        errorBody.write(buffer, 0, count);
+                    }
+                }
+                throw new HttpFailure(status, errorBody.toString("UTF-8"));
+            }
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             try (InputStream in = connection.getInputStream()) {
                 byte[] buffer = new byte[4096];
