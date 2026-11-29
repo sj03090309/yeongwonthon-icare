@@ -89,3 +89,50 @@ func TestExtendedComparisonRequiresCompleteComparablePeriods(t *testing.T) {
 		t.Fatal("missing date treated as zero")
 	}
 }
+
+func TestExtendedReportRecommendationsUseObservedEvidence(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	if w := billingPOST(s, "demo-checkout", parent, `{"planId":"blue"}`, "recommendations"); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("recommendation", 1000)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	day := sampleBatchEnd.Format("2006-01-02")
+	w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/extended?source=synthetic&period=weekly&end="+day, parent, nil)
+	var body struct {
+		Recommendations []struct {
+			Message     string   `json:"message"`
+			EvidenceIDs []string `json:"evidenceIds"`
+		} `json:"recommendations"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 || len(body.Recommendations) == 0 || body.Recommendations[0].Message == "" || len(body.Recommendations[0].EvidenceIDs) == 0 {
+		t.Fatalf("recommendations: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+func TestTopicChangesOnlyCompareCompleteMatchingPeriods(t *testing.T) {
+	date := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	rows := make([]usageRow, 0, 14)
+	for i := 0; i < 14; i++ {
+		n := int64(1000)
+		if i < 7 {
+			n = 2000
+		}
+		rows = append(rows, usageRow{ID: fmt.Sprintf("trend-%d", i), LocalDate: date.AddDate(0, 0, -i).Format("2006-01-02"), Category: "game", DurationMs: &n, Quality: "complete", fullDay: true, timeZone: "UTC"})
+	}
+	current, previous := observePeriod(rows[:7]), observePeriod(rows[7:])
+	comparison := comparePeriods(current, previous, 7, date.AddDate(0, 0, -13), date.AddDate(0, 0, -7))
+	if comparison == nil || len(comparison.TopicChanges) != 1 || comparison.TopicChanges[0].DurationDifferenceMs != 7000 {
+		t.Fatalf("comparison: %+v", comparison)
+	}
+	rows[0].Quality = "partial"
+	if comparePeriods(observePeriod(rows[:7]), previous, 7, date, date) != nil {
+		t.Fatal("partial period produced a trend")
+	}
+}

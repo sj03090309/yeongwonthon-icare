@@ -59,7 +59,7 @@ func expectBillingPlan(t *testing.T, w *httptest.ResponseRecorder, id string) su
 	if got.PlanID != id || got.Status != "active" || got.BillingMode != "simulated" ||
 		got.MonthlyPriceKrw != map[string]int{"basic": 0, "blue": 9900, "gold": 19900}[id] ||
 		(wantBadge == "" && got.Badge != nil) || (wantBadge != "" && (got.Badge == nil || *got.Badge != wantBadge)) ||
-		!reflect.DeepEqual(got.AvailableBenefits, []string{"subscription_badge"}) {
+		!reflect.DeepEqual(got.AvailableBenefits, []string{"subscription_badge", "detailed_interests", "weekly_report", "enhanced_recommendations", "monthly_report", "multi_child_analysis"}) {
 		t.Fatalf("subscription: plan=%s body=%s", id, w.Body)
 	}
 	if got.Entitlements.SubscriptionBadge != (id != "basic") ||
@@ -95,7 +95,7 @@ func TestBillingCatalogAndParentProfile(t *testing.T) {
 		AvailableBenefits []string      `json:"availableBenefits"`
 	}](t, w, http.StatusOK)
 	if catalog.BillingMode != "simulated" || catalog.Currency != "KRW" ||
-		!reflect.DeepEqual(catalog.AvailableBenefits, []string{"subscription_badge"}) {
+		!reflect.DeepEqual(catalog.AvailableBenefits, []string{"subscription_badge", "detailed_interests", "weekly_report", "enhanced_recommendations", "monthly_report", "multi_child_analysis"}) {
 		t.Fatalf("catalog: %s", w.Body)
 	}
 	wantPlans := []billingPlan{

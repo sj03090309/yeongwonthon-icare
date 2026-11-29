@@ -108,6 +108,7 @@ func New(config Config) (*Server, error) {
 	s.mux.HandleFunc("GET /v1/posts/{postID}", s.getPost)
 	s.mux.HandleFunc("POST /v1/posts/{postID}/reports", s.submitModeration)
 	s.mux.HandleFunc("POST /v1/posts/{postID}/comments/{commentID}/reports", s.submitModeration)
+	s.mux.HandleFunc("GET /v1/reports/multi-child", s.multiChildReport)
 	s.mux.HandleFunc("GET /v1/children/{childID}/reports/extended", s.extendedReport)
 	s.mux.HandleFunc("POST /v1/children/{childID}/reports", s.createReport)
 	s.mux.HandleFunc("GET /v1/children/{childID}/reports/latest", s.latestReport)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -90,6 +91,53 @@ func (o periodObservation) fullyObserved(days int) bool {
 	return true
 }
 
+type topicChange struct {
+	Keyword              string `json:"keyword"`
+	Category             string `json:"category"`
+	CurrentDurationMs    int64  `json:"currentDurationMs"`
+	PreviousDurationMs   int64  `json:"previousDurationMs"`
+	DurationDifferenceMs int64  `json:"durationDifferenceMs"`
+}
+
+type periodComparison struct {
+	PreviousFrom         string        `json:"previousFrom"`
+	PreviousTo           string        `json:"previousTo"`
+	PreviousDurationMs   int64         `json:"previousDurationMs"`
+	DurationDifferenceMs int64         `json:"durationDifferenceMs"`
+	TopicChanges         []topicChange `json:"topicChanges"`
+}
+
+func comparePeriods(current, previous periodObservation, days int, previousFrom, previousTo time.Time) *periodComparison {
+	if !current.fullyObserved(days) || !previous.fullyObserved(days) || current.Zone != previous.Zone {
+		return nil
+	}
+	changes := map[string]*topicChange{}
+	for _, topic := range previous.Topics {
+		key := topic.Category + "\x00" + topic.Keyword
+		changes[key] = &topicChange{Keyword: topic.Keyword, Category: topic.Category, PreviousDurationMs: topic.DurationMs}
+	}
+	for _, topic := range current.Topics {
+		key := topic.Category + "\x00" + topic.Keyword
+		if changes[key] == nil {
+			changes[key] = &topicChange{Keyword: topic.Keyword, Category: topic.Category}
+		}
+		changes[key].CurrentDurationMs = topic.DurationMs
+	}
+	result := &periodComparison{PreviousFrom: previousFrom.Format("2006-01-02"), PreviousTo: previousTo.Format("2006-01-02"), PreviousDurationMs: previous.Total, DurationDifferenceMs: current.Total - previous.Total, TopicChanges: []topicChange{}}
+	for _, change := range changes {
+		change.DurationDifferenceMs = change.CurrentDurationMs - change.PreviousDurationMs
+		result.TopicChanges = append(result.TopicChanges, *change)
+	}
+	sort.Slice(result.TopicChanges, func(i, j int) bool {
+		a, b := result.TopicChanges[i], result.TopicChanges[j]
+		if a.Category != b.Category {
+			return a.Category < b.Category
+		}
+		return a.Keyword < b.Keyword
+	})
+	return result
+}
+
 func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.role(w, r, "parent")
 	if !ok {
@@ -160,10 +208,7 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, previous := observePeriod(currentRows), observePeriod(previousRows)
-	var comparison any
-	if current.fullyObserved(days) && previous.fullyObserved(days) && current.Zone == previous.Zone {
-		comparison = map[string]any{"previousFrom": date(previousFrom), "previousTo": date(previousEnd), "previousDurationMs": previous.Total, "durationDifferenceMs": current.Total - previous.Total}
-	}
+	comparison := comparePeriods(current, previous, days, previousFrom, previousEnd)
 	quality := "partial"
 	if current.fullyObserved(days) {
 		quality = "complete"
@@ -171,5 +216,12 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 	if len(current.Days) == 0 {
 		quality = "unavailable"
 	}
-	writeJSON(w, 200, map[string]any{"source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
+	recommendations := []map[string]any{}
+	for i, topic := range current.Topics {
+		if i == 3 {
+			break
+		}
+		recommendations = append(recommendations, map[string]any{"message": fmt.Sprintf("%s 이용 기록을 함께 살펴보고 어떤 활동이 재미있었는지 물어보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs})
+	}
+	writeJSON(w, 200, map[string]any{"recommendations": recommendations, "source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
 }

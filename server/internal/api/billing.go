@@ -50,7 +50,7 @@ var billingPlans = []billingPlan{
 	},
 }
 
-var availableBillingBenefits = []string{benefitBadge}
+var availableBillingBenefits = []string{benefitBadge, benefitDetailedInterests, benefitWeeklyReport, benefitEnhancedRecommendations, benefitMonthlyReport, benefitMultiChildAnalysis}
 
 func strPtr(value string) *string { return &value }
 
