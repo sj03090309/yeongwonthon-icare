@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../../platform/child_collection_control.dart';
+import '../../platform/app_policy_bridge.dart';
 import '../../platform/collection_bridge.dart';
 import '../../platform/device_bridge.dart';
 import '../billing/billing_data.dart';
@@ -43,6 +44,9 @@ class CommunityConnection extends ChangeNotifier {
                ? ChildCollectionControl(
                    (child, scope) =>
                        CollectionBridge(baseUrl, child, scope: scope),
+                   clearAppPolicies: () async {
+                     await AppPolicyBridge().clear();
+                   },
                  )
                : null),
        _client = client ?? http.Client() {

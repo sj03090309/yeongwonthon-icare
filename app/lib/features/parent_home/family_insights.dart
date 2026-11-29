@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing_data.dart';
 import 'community_connection.dart';
+import 'app_policy_page.dart';
 import 'design.dart';
 import 'extended_report.dart';
 import 'goal_duration_picker.dart';
@@ -396,6 +397,21 @@ class _FamilyInsightsState extends State<FamilyInsights>
                     const SizedBox(height: 18),
                     IcareInsetGroup(
                       children: [
+                        IcareInsetAction(
+                          icon: Icons.apps,
+                          title: '앱 사용 관리',
+                          subtitle: '자녀 기기의 앱별 사용 정책을 설정해요.',
+                          onTap: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => AppPolicyPage(
+                                connection: widget.connection,
+                                childId: result.child!,
+                                usage:
+                                    result.data?['usage'] as List? ?? const [],
+                              ),
+                            ),
+                          ),
+                        ),
                         IcareInsetAction(
                           icon: Icons.flag_outlined,
                           title: '사용 목표',

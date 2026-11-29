@@ -24,6 +24,7 @@ public final class ActivityCollectionWorker extends Worker {
     private FlutterEngine engine;
     private DeviceBridgePlugin device;
     private CollectionBridgePlugin collection;
+    private AppPolicyPlugin policy;
     private MethodChannel completion;
 
     public ActivityCollectionWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
@@ -47,6 +48,7 @@ public final class ActivityCollectionWorker extends Worker {
             engine = new FlutterEngine(getApplicationContext());
             device = new DeviceBridgePlugin(getApplicationContext(), engine.getDartExecutor().getBinaryMessenger());
             collection = new CollectionBridgePlugin(getApplicationContext(), engine.getDartExecutor().getBinaryMessenger());
+            policy = new AppPolicyPlugin(getApplicationContext(), engine.getDartExecutor().getBinaryMessenger());
             completion = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "icare/collection-worker");
             completion.setMethodCallHandler((call, result) -> {
                 if (!"complete".equals(call.method)) { result.notImplemented(); return; }
@@ -62,6 +64,7 @@ public final class ActivityCollectionWorker extends Worker {
         if (completion != null) { completion.setMethodCallHandler(null); completion = null; }
         if (device != null) { device.close(); device = null; }
         if (collection != null) { collection.close(); collection = null; }
+        if (policy != null) { policy.close(); policy = null; }
         if (engine != null) { engine.destroy(); engine = null; }
     }
     @Override public void onStopped() {

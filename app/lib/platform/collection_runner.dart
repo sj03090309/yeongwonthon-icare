@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../features/parent_home/session_store.dart';
 import 'activity_collector.dart';
+import 'app_policy_bridge.dart';
 import 'collection_bridge.dart';
 
 class CollectionRunner {
@@ -16,6 +17,7 @@ class CollectionRunner {
     required this.bridge,
     required this.collector,
     required this.client,
+    this.appPolicy,
   });
 
   final String base, childId;
@@ -23,6 +25,7 @@ class CollectionRunner {
   final CollectionBridge bridge;
   final ActivityCollector collector;
   final http.Client client;
+  final AppPolicyBridge? appPolicy;
 
   Future<bool> run() async {
     try {
@@ -45,6 +48,7 @@ class CollectionRunner {
         return false;
       }
       if (pending) {
+        await appPolicy?.clear();
         final result = await bridge.sendWithdrawal(token);
         return result == 'ACKNOWLEDGED' || result == 'NO_PENDING';
       }
@@ -99,12 +103,43 @@ class CollectionRunner {
           profile['scopes'] is! List ||
           !(profile['scopes'] as List).contains('usage')) {
         await bridge.disable(epoch);
+        await appPolicy?.clear();
         return true;
+      }
+      var policySynced = true;
+      if (appPolicy != null) {
+        try {
+          final policies = await client
+              .get(
+                uri.resolve('/v1/me/app-policies'),
+                headers: {'authorization': 'Bearer $token'},
+              )
+              .timeout(const Duration(seconds: 15));
+          if (policies.statusCode == 200) {
+            final body = jsonDecode(utf8.decode(policies.bodyBytes));
+            if (body is Map && body['policies'] is List) {
+              final result = await appPolicy!.apply(
+                body['policies'] as List,
+                scope: bridge.scope,
+                epoch: epoch,
+              );
+              final failures = result['releaseFailures'];
+              policySynced = failures is List && failures.isEmpty;
+            } else {
+              policySynced = false;
+            }
+          } else {
+            policySynced = false;
+          }
+        } catch (_) {
+          policySynced = false;
+        }
       }
       final firstSend = await bridge.send(token);
       if (firstSend == 'REVOKED') return true;
       if (firstSend == 'CONSENT_REQUIRED') {
         await bridge.disable(epoch);
+        await appPolicy?.clear();
         return true;
       }
       if (firstSend == 'RETRY') return await collectOffline();
@@ -121,9 +156,10 @@ class CollectionRunner {
       final sent = await bridge.send(token);
       if (sent == 'CONSENT_REQUIRED') {
         await bridge.disable(epoch);
+        await appPolicy?.clear();
         return true;
       }
-      return sent == 'SENT' || sent == 'REVOKED';
+      return (sent == 'SENT' || sent == 'REVOKED') && policySynced;
     } catch (_) {
       return false;
     }
