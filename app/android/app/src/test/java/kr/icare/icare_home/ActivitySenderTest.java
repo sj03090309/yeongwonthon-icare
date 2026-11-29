@@ -53,11 +53,29 @@ public class ActivitySenderTest {
     @Test public void rejectedBatchDoesNotBlockLaterBatches() throws Exception {
         ActivityQueue queue = queue();
         queue.enqueue(queue.epoch(), "later", "{\"batchId\":\"later\"}");
-        Factory factory = new Factory(new Connection(200, ME), new Connection(422, ""),
+        Factory factory = new Factory(new Connection(200, ME), new Connection(422, "{\"error\":{\"code\":\"INVALID_REQUEST\"}}"),
             new Connection(200, ME), new Connection(200, "{\"accepted\":true,\"batchId\":\"later\"}"));
         assertEquals(ActivitySender.Result.REJECTED, new ActivitySender(queue, factory).send("https://example.com", "token", "child", false));
+        assertTrue(queue.entries().isEmpty());
+    }
+    @Test public void futurePeriodAndUnknownErrorsPreserveBatch() throws Exception {
+        ActivityQueue queue = queue();
+        Factory future = new Factory(new Connection(200, ME), new Connection(422, "{\"error\":{\"code\":\"FUTURE_PERIOD\"}}"));
+        assertEquals(ActivitySender.Result.RETRY, new ActivitySender(queue, future).send("https://example.com", "token", "child", false));
+        Factory unknown = new Factory(new Connection(200, ME), new Connection(422, ""));
+        assertEquals(ActivitySender.Result.REJECTED, new ActivitySender(queue, unknown).send("https://example.com", "token", "child", false));
         assertEquals(1, queue.entries().size());
-        assertEquals("batch", queue.entries().get(0).batchId);
+    }
+    @Test public void permanentRejectionFreesSpaceInFullQueue() throws Exception {
+        ActivityQueue queue = queue();
+        String epoch = queue.epoch();
+        for (int i = 0; i < 99; i++) queue.enqueue(epoch, "pending-" + i, "{}");
+        assertThrows(IOException.class, () -> queue.enqueue(epoch, "new", "{}"));
+        Factory factory = new Factory(new Connection(200, ME),
+            new Connection(409, "{\"error\":{\"code\":\"CONFLICT\"}}"), new Connection(503, ""));
+        assertEquals(ActivitySender.Result.RETRY, new ActivitySender(queue, factory).send("https://example.com", "token", "child", false));
+        assertTrue(queue.enqueue(epoch, "new", "{}"));
+        assertEquals(100, queue.entries().size());
     }
     @Test public void withdrawalInterruptsAnInFlightUpload() throws Exception {
         ActivityQueue queue = queue();
@@ -97,6 +115,7 @@ public class ActivitySenderTest {
         public boolean usingProxy() { return false; }
         public int getResponseCode() throws IOException { return status; }
         public InputStream getInputStream() { return new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)); }
+        public InputStream getErrorStream() { return new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)); }
         public OutputStream getOutputStream() { return sent; }
     }
 }

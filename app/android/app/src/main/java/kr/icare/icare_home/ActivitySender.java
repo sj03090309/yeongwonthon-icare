@@ -39,7 +39,11 @@ final class ActivitySender {
                 case REVOKED: return Result.REVOKED;
                 case BUSY: return Result.BUSY;
                 default:
-                    if (call.result == Result.REJECTED) { rejected = true; break; }
+                    if (call.result == Result.REJECTED) {
+                        if (call.permanentlyRejected) queue.acknowledge(entry.batchId, entry.receipt);
+                        rejected = true;
+                        break;
+                    }
                     return call.result;
             }
         }
@@ -52,6 +56,7 @@ final class ActivitySender {
         private boolean cancelled;
         private HttpURLConnection active;
         Result result = Result.RETRY;
+        boolean permanentlyRejected;
         Request(URI base, String token, String childId, String batchId) {
             this.base = base; this.token = token; this.childId = childId; this.batchId = batchId;
         }
@@ -70,6 +75,14 @@ final class ActivitySender {
                 if (profile.optJSONObject("family") == null || !consent) { result = Result.CONSENT_REQUIRED; return false; }
                 Reply response = request(base.resolve("/v1/activity/batches").toURL(), payload);
                 result = classify(response.status);
+                if (response.status == 409 || response.status == 422) {
+                    try {
+                        JSONObject error = new JSONObject(response.body).optJSONObject("error");
+                        String code = error == null ? "" : error.optString("code");
+                        if (response.status == 422 && "FUTURE_PERIOD".equals(code)) result = Result.RETRY;
+                        permanentlyRejected = ActivityHttpCall.permanentlyRejected(response.status, response.body);
+                    } catch (JSONException ignored) { /* Preserve unrecognized responses. */ }
+                }
                 if (result != null) return false;
                 JSONObject receipt = new JSONObject(response.body);
                 if (!receipt.optBoolean("accepted", false) || !batchId.equals(receipt.optString("batchId"))) {
@@ -102,9 +115,10 @@ final class ActivitySender {
                     try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
                 }
                 int status = connection.getResponseCode();
-                if (status != 200) return new Reply(status, "");
                 ByteArrayOutputStream data = new ByteArrayOutputStream();
-                try (InputStream in = connection.getInputStream()) {
+                InputStream response = status == 200 ? connection.getInputStream() : connection.getErrorStream();
+                if (response == null) return new Reply(status, "");
+                try (InputStream in = response) {
                     byte[] buffer = new byte[4096]; int length;
                     while ((length = in.read(buffer)) != -1) {
                         if (data.size() + length > 65536) throw new IOException("response too large");
