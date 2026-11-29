@@ -34,10 +34,13 @@ func TestExtendedReportAccessAndCoverage(t *testing.T) {
 		} `json:"coverage"`
 		Comparison *struct{} `json:"comparison"`
 		Topics     []struct {
-			DurationMs int64 `json:"durationMs"`
+			DurationMs int64      `json:"durationMs"`
+			Daily      []topicDay `json:"daily"`
 		} `json:"topics"`
+		Days       []observedDay      `json:"days"`
+		Categories []categoryDuration `json:"categories"`
 	}
-	if e = json.Unmarshal(w.Body.Bytes(), &body); e != nil || w.Code != 200 || body.Coverage.ObservedDays != 1 || body.Coverage.ExpectedDays != 7 || body.Comparison != nil || len(body.Topics) == 0 {
+	if e = json.Unmarshal(w.Body.Bytes(), &body); e != nil || w.Code != 200 || body.Coverage.ObservedDays != 1 || body.Coverage.ExpectedDays != 7 || body.Comparison != nil || len(body.Topics) == 0 || len(body.Days) != 7 || len(body.Topics[0].Daily) != 7 || len(body.Categories) == 0 {
 		t.Fatalf("weekly: %d %s %v", w.Code, w.Body, e)
 	}
 	monthly := "/v1/children/" + childID + "/reports/extended?source=synthetic&period=monthly&end=" + day
