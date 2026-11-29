@@ -21,9 +21,17 @@ import 'usage_calendar.dart';
 import 'usage_day.dart';
 
 class ParentHome extends StatefulWidget {
-  const ParentHome({super.key, this.designPreview = false, this.connection});
+  const ParentHome({
+    super.key,
+    this.designPreview = false,
+    this.connection,
+    this.disposeConnection = true,
+  });
   final bool designPreview;
   final CommunityConnection? connection;
+  final bool disposeConnection;
+
+  static String get serviceApiBase => _ParentHomeState.apiBase;
   @override
   State<ParentHome> createState() => _ParentHomeState();
 }
@@ -111,7 +119,9 @@ class _ParentHomeState extends State<ParentHome>
   @override
   void dispose() {
     community?.removeListener(accountChanged);
-    community?.dispose();
+    if (widget.connection == null || widget.disposeConnection) {
+      community?.dispose();
+    }
     tabTransition.dispose();
     super.dispose();
   }

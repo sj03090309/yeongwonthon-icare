@@ -9,6 +9,116 @@ import 'package:icare_home/features/parent_home/community_connection.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('부모가 글과 댓글을 등록하고 같은 글 재시도에 요청 키를 재사용한다', (tester) async {
+    const post = {
+      'id': '42',
+      'title': '주말에 박물관을 다녀왔어요',
+      'authorAlias': '보호자',
+      'body': '아이가 공룡 화석을 좋아했어요.',
+    };
+    const comment = {'id': '5', 'body': '우리도 다음 주에 가 볼게요.'};
+    final postKeys = <String>[];
+    var commentWritten = false;
+    final connection = CommunityConnection(
+      'https://example.test',
+      client: MockClient((request) async {
+        final path = request.url.path;
+        final method = request.method;
+        final auth = request.headers['authorization'];
+        if (path == '/v1/sessions/supabase') {
+          expect(method, 'POST');
+          expect(auth, 'Bearer supabase-access');
+          return http.Response(
+            jsonEncode({
+              'token': 'parent-service',
+              'user': {'id': 'parent'},
+            }),
+            200,
+          );
+        }
+        expect(auth, 'Bearer parent-service');
+        final (payload, status) = switch ((method, path)) {
+          ('GET', '/v1/posts') => (
+            {
+              'posts': [if (postKeys.isNotEmpty) post],
+            },
+            200,
+          ),
+          ('GET', '/v1/posts/42') => (
+            {
+              ...post,
+              'commentItems': [if (commentWritten) comment],
+            },
+            200,
+          ),
+          ('POST', '/v1/posts') => (() {
+            expect(jsonDecode(request.body), {
+              'title': post['title'],
+              'body': post['body'],
+            });
+            postKeys.add(request.headers['idempotency-key']!);
+            // Simulate a reply lost after the first write was committed.
+            return postKeys.length == 1 ? ({'error': {}}, 503) : (post, 200);
+          }()),
+          ('POST', '/v1/posts/42/comments') => (() {
+            expect(jsonDecode(request.body), {'body': comment['body']});
+            expect(request.headers['idempotency-key'], isNotEmpty);
+            commentWritten = true;
+            return (comment, 201);
+          }()),
+          _ => fail('예상하지 않은 요청 $method $path'),
+        };
+        return http.Response.bytes(utf8.encode(jsonEncode(payload)), status);
+      }),
+    );
+    addTearDown(connection.dispose);
+    await connection.signInSupabase('supabase-access');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectedCommunity(
+            connection: connection,
+            supportId: connection.supportId,
+            visible: true,
+            openAccount: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('글 쓰기'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.first, '  ${post['title']}  ');
+    await tester.enterText(fields.last, '  ${post['body']}  ');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('글 등록'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('글 등록'));
+    await tester.pumpAndSettle();
+    expect(postKeys, hasLength(1));
+    expect(find.text('글 쓰기'), findsOneWidget);
+
+    await tester.tap(find.text('글 등록'));
+    await tester.pumpAndSettle();
+    expect(postKeys, hasLength(2));
+    expect(postKeys.first, isNotEmpty);
+    expect(postKeys.last, postKeys.first);
+    expect(find.text(post['title']!), findsOneWidget);
+    await tester.tap(find.text(post['title']!));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('댓글 쓰기'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '  ${comment['body']}  ');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('댓글 등록'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('댓글 등록'));
+    await tester.pumpAndSettle();
+    expect(commentWritten, isTrue);
+    expect(find.text('댓글 1'), findsOneWidget);
+  });
+
   testWidgets('API 글 전체 화면에서 본문과 댓글을 읽고 새로고침한 다음 목록으로 돌아간다', (tester) async {
     var detailReads = 0;
     var listReads = 0;

@@ -252,6 +252,18 @@ func TestBillingAccessAndRequestValidation(t *testing.T) {
 	expectBillingError(t, billingPOST(s, "demo-checkout", parent, `{"planId":"blue"}`, "no-demo"), http.StatusForbidden, "FORBIDDEN")
 	expectBillingError(t, billingPOST(s, "cancel", parent, "{}", "no-demo"), http.StatusForbidden, "FORBIDDEN")
 	expectBillingPlan(t, callJSON(t, s, http.MethodGet, "/v1/me/subscription", parent, nil), "basic")
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = New(Config{DatabasePath: path, SimulatedBilling: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectBillingError(t, billingPOST(s, "demo-checkout", child, `{"planId":"blue"}`, "child-checkout"), http.StatusForbidden, "FORBIDDEN")
+	expectBillingPlan(t, billingPOST(s, "demo-checkout", parent, `{"planId":"blue"}`, "trial-blue"), "blue")
+	expectBillingPlan(t, billingPOST(s, "demo-checkout", parent, `{"planId":"gold"}`, "trial-gold"), "gold")
+	expectBillingPlan(t, billingPOST(s, "cancel", parent, "{}", "trial-cancel"), "basic")
 }
 
 func TestConcurrentBillingKeysRecordOneChange(t *testing.T) {

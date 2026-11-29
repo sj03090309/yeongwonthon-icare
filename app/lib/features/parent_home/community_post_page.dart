@@ -140,6 +140,7 @@ class CommunityPostArticle extends StatelessWidget {
     this.tags = const [],
     this.notice,
     this.comments = const [],
+    this.onWriteComment,
   });
 
   final String title, byline, body;
@@ -147,6 +148,7 @@ class CommunityPostArticle extends StatelessWidget {
   final BillingPlanId? authorBadge;
   final Widget? notice;
   final List<Widget> comments;
+  final VoidCallback? onWriteComment;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -198,6 +200,15 @@ class CommunityPostArticle extends StatelessWidget {
             if (index > 0) Divider(height: 1, color: Palette.of(context).line),
             comment,
           ],
+          if (onWriteComment case final write?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: write,
+                icon: const Icon(Icons.mode_comment_outlined),
+                label: const Text('댓글 쓰기'),
+              ),
+            ),
         ],
       ),
     ),

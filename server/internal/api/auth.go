@@ -22,6 +22,29 @@ var schema string
 
 type user struct{ ID, Role string }
 
+type sessionResponse struct {
+	Token string `json:"token"`
+	User  struct {
+		ID   string `json:"id"`
+		Role string `json:"role"`
+	} `json:"user"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+func issueSession(ctx context.Context, tx *sql.Tx, account user, expires time.Time) (sessionResponse, error) {
+	var session sessionResponse
+	token, err := randomToken()
+	if err != nil {
+		return session, err
+	}
+	session.Token = token
+	session.User.ID = account.ID
+	session.User.Role = account.Role
+	session.ExpiresAt = expires.Format(time.RFC3339Nano)
+	_, err = tx.ExecContext(ctx, "INSERT INTO sessions VALUES (?, ?, ?, NULL)", hashed(token), account.ID, session.ExpiresAt)
+	return session, err
+}
+
 func randomToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -147,13 +170,8 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	token, err := randomToken()
+	session, err := issueSession(r.Context(), tx, user{ID: userID, Role: body.Role}, now.Add(8*time.Hour))
 	if err != nil {
-		writeError(w, 500, "INTERNAL_ERROR")
-		return
-	}
-	expires := now.Add(8 * time.Hour).Format(time.RFC3339Nano)
-	if _, err = tx.ExecContext(r.Context(), "INSERT INTO sessions VALUES (?, ?, ?, NULL)", hashed(token), userID, expires); err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
@@ -161,7 +179,7 @@ func (s *Server) demoSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"token": token, "user": map[string]string{"id": userID, "role": body.Role}, "expiresAt": expires})
+	writeJSON(w, 200, session)
 }
 
 // A test device can sign back in to the same account after an operator restores it.

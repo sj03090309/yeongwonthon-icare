@@ -186,6 +186,12 @@ void main() {
       await tester.tap(find.text('변경 확인'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(FilledButton, '현재 이용 중'), findsOneWidget);
+      expect(
+        find.text(
+          name == 'BASIC' ? 'BASIC 이용권으로 변경되었습니다.' : '$name 플랜 가입이 완료되었습니다.',
+        ),
+        findsOneWidget,
+      );
     }
 
     await change('BLUE', 'BLUE PASS 체험하기');

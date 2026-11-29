@@ -257,12 +257,32 @@ class _BillingPageState extends State<BillingPage> {
         !data.canChange(plan.id)) {
       return;
     }
-    await data.change(plan.id);
+    await _completePlanChange(plan.id, () => data.change(plan.id));
+  }
+
+  Future<void> _completePlanChange(
+    BillingPlanId target,
+    Future<void> Function() submit,
+  ) async {
+    await submit();
     if (mounted &&
         _sameSession &&
-        data.subscription?.id == plan.id &&
+        data.subscription?.id == target &&
+        data.pendingTarget == null &&
         data.changeError == null) {
-      setState(() => _changedTo = plan.id);
+      setState(() => _changedTo = target);
+      final messenger = ScaffoldMessenger.of(context);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              target == BillingPlanId.basic
+                  ? 'BASIC 이용권으로 변경되었습니다.'
+                  : '${target.label} 플랜 가입이 완료되었습니다.',
+            ),
+          ),
+        );
     }
   }
 
@@ -347,7 +367,10 @@ class _BillingPageState extends State<BillingPage> {
                       TextButton(
                         onPressed: loading || data.changing
                             ? null
-                            : data.retryPending,
+                            : () => _completePlanChange(
+                                pending,
+                                data.retryPending,
+                              ),
                         child: const Text('변경 요청 다시 확인'),
                       ),
                   ],

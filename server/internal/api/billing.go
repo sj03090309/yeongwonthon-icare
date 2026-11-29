@@ -165,8 +165,7 @@ func (s *Server) handleSubscriptionChange(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	// The server entry point supplies a code only when the closed demo environment is enabled.
-	if s.config.DemoCode == "" {
+	if s.config.DemoCode == "" && !s.config.SimulatedBilling {
 		writeError(w, http.StatusForbidden, "FORBIDDEN")
 		return
 	}

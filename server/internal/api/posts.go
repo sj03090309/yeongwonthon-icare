@@ -34,6 +34,204 @@ const postAuthorBadgeSQL = `COALESCE((
         WHERE author.post_id=item.id AND item.source='live' AND COALESCE(state.status,'active')='active'
     ),'')`
 
+const communityParentAlias = "보호자"
+
+func communityItemID(w http.ResponseWriter, r *http.Request, authorID, kind, parentID string) (string, bool) {
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 0 {
+		if len(keys) != 1 || !validConsentRequestKey(keys[0]) {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST")
+			return "", false
+		}
+		return hashed(strings.Join([]string{"community", kind, parentID, authorID, keys[0]}, "\x00")), true
+	}
+	id, err := randomToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return "", false
+	}
+	return id, true
+}
+
+func (s *Server) communityWriteTx(w http.ResponseWriter, r *http.Request, authorID string) *sql.Tx {
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return nil
+	}
+	// Check suspension within the write transaction as well as during authentication.
+	var active int
+	err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM users u
+		LEFT JOIN member_state m ON m.user_id=u.id
+		WHERE u.id=? AND u.role='parent' AND COALESCE(m.status,'active')='active'`, authorID).Scan(&active)
+	if err == nil {
+		return tx
+	}
+	_ = tx.Rollback()
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED")
+	} else {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+	}
+	return nil
+}
+
+func (s *Server) createPost(w http.ResponseWriter, r *http.Request) {
+	author, ok := s.role(w, r, "parent")
+	if !ok {
+		return
+	}
+	var input struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+		Topic string `json:"topic"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Title = strings.TrimSpace(input.Title)
+	input.Body = strings.TrimSpace(input.Body)
+	input.Topic = strings.TrimSpace(input.Topic)
+	if input.Title == "" || utf8.RuneCountInString(input.Title) > 100 ||
+		input.Body == "" || utf8.RuneCountInString(input.Body) > 4000 ||
+		utf8.RuneCountInString(input.Topic) > 80 {
+		writeError(w, http.StatusUnprocessableEntity, "INVALID_REQUEST")
+		return
+	}
+	id, ok := communityItemID(w, r, author.ID, "post", "")
+	if !ok {
+		return
+	}
+	result := post{ID: id, AuthorAlias: communityParentAlias, Source: "live", Title: input.Title, Body: input.Body, Tags: []string{}}
+	if input.Topic != "" {
+		result.Tags = append(result.Tags, input.Topic)
+	}
+	tags, _ := json.Marshal(result.Tags)
+	tx := s.communityWriteTx(w, r, author.ID)
+	if tx == nil {
+		return
+	}
+	defer tx.Rollback()
+	ctx := r.Context()
+	insert, err := tx.ExecContext(ctx, `INSERT INTO community_items(id,kind,title,body,author_alias,tags,source,created_at)
+		VALUES (?,'post',?,?,?,?,'live',?) ON CONFLICT(id) DO NOTHING`,
+		id, result.Title, result.Body, result.AuthorAlias, string(tags), time.Now().UnixMilli())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	count, err := insert.RowsAffected()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	status := http.StatusOK
+	if count == 1 {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO community_post_authors(post_id,user_id) VALUES(?,?)", id, author.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+			return
+		}
+		status = http.StatusCreated
+	}
+
+	var title, body, storedTags string
+	err = tx.QueryRowContext(ctx, `SELECT item.title,item.body,item.tags,`+postAuthorBadgeSQL+`
+		FROM community_items item JOIN community_post_authors a ON a.post_id=item.id
+		WHERE item.id=? AND a.user_id=? AND item.kind='post' AND item.source='live' AND item.hidden=0`,
+		id, author.ID).Scan(&title, &body, &storedTags, &result.AuthorBadge)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	if title != result.Title || body != result.Body || storedTags != string(tags) {
+		writeError(w, http.StatusConflict, "CONFLICT")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	writeJSON(w, status, result)
+}
+
+func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
+	author, ok := s.role(w, r, "parent")
+	if !ok {
+		return
+	}
+	var input struct {
+		Body string `json:"body"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Body = strings.TrimSpace(input.Body)
+	if input.Body == "" || utf8.RuneCountInString(input.Body) > 1000 {
+		writeError(w, http.StatusUnprocessableEntity, "INVALID_REQUEST")
+		return
+	}
+	postID := r.PathValue("postID")
+	id, ok := communityItemID(w, r, author.ID, "comment", postID)
+	if !ok {
+		return
+	}
+	tx := s.communityWriteTx(w, r, author.ID)
+	if tx == nil {
+		return
+	}
+	defer tx.Rollback()
+	ctx := r.Context()
+	insert, err := tx.ExecContext(ctx, `INSERT INTO community_items(id,kind,parent_id,title,body,author_alias,source,created_at)
+		SELECT ?,'comment',p.id,'',?,?,'live',? FROM community_items p
+		WHERE p.id=? AND p.kind='post' AND p.source='live' AND p.hidden=0 ON CONFLICT(id) DO NOTHING`,
+		id, input.Body, communityParentAlias, time.Now().UnixMilli(), postID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	count, err := insert.RowsAffected()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	status := http.StatusOK
+	if count == 1 {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO community_comment_authors(comment_id,user_id) VALUES(?,?)", id, author.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+			return
+		}
+		status = http.StatusCreated
+	}
+
+	result := comment{ID: id}
+	err = tx.QueryRowContext(ctx, `SELECT i.body FROM community_items i
+		JOIN community_comment_authors a ON a.comment_id=i.id
+		JOIN community_items p ON p.id=i.parent_id AND p.kind='post' AND p.source='live' AND p.hidden=0
+		WHERE i.id=? AND i.parent_id=? AND a.user_id=? AND i.kind='comment' AND i.source='live' AND i.hidden=0`,
+		id, postID, author.ID).Scan(&result.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	if result.Body != input.Body {
+		writeError(w, http.StatusConflict, "CONFLICT")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR")
+		return
+	}
+	writeJSON(w, status, result)
+}
+
 func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.role(w, r, "parent"); !ok {
 		return
