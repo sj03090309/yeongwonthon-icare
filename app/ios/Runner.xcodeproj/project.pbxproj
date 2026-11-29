@@ -267,7 +267,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
+			shellScript = "set -e\n\"$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart\" \"$SRCROOT/../tool/validate_api_base.dart\" \"${FLUTTER_BUILD_MODE:-$CONFIGURATION}\" \"${DART_DEFINES:-}\"\n/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
 		};
 /* End PBXShellScriptBuildPhase section */
 
