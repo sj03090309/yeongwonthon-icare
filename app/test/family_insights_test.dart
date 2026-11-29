@@ -55,6 +55,28 @@ void main() {
                 'message': '이전 기록이 아직 부족해요.',
               },
             };
+          case '/v1/children/b/reports/extended':
+            data = {
+              'source': 'live',
+              'period': {'from': '2026-11-23', 'to': '2026-11-29'},
+              'coverage': {
+                'observedDays': 1,
+                'expectedDays': 7,
+                'quality': 'partial',
+              },
+              'observedDurationMs': 60000,
+              'topics': [
+                {
+                  'keyword': '서버 관심사',
+                  'durationMs': 60000,
+                  'days': 1,
+                  'sessionCount': 1,
+                  'daily': [],
+                  'apps': [],
+                },
+              ],
+              'limits': <String>[],
+            };
           case '/v1/children/b/usage':
             await usageResponse?.future;
             if (consent) {
@@ -151,6 +173,13 @@ void main() {
     );
     expect(conversation, findsOneWidget);
     expect(find.text('기록에서 확인한 내용'), findsNothing);
+    await tester.tap(find.text('상세 관심사 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('상세 관심사 · 서버 관심사'), findsOneWidget);
+    expect(find.text('관측 세션 1회'), findsOneWidget);
+    expect(reads.last.path, '/v1/children/b/reports/extended');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('리포트의 관측 범위'));
     await tester.pumpAndSettle();
     expect(

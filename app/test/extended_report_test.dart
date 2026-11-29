@@ -94,8 +94,19 @@ void main() {
                         'message': '무엇을 배우는 게 재미있었어?',
                         'evidenceIds': ['u1'],
                       },
+                      {
+                        'kind': 'activity',
+                        'message': '함께 그림을 그려요.',
+                        'evidenceIds': ['u1'],
+                      },
+                      {
+                        'kind': 'explore',
+                        'message': '관련 그림책을 살펴봐요.',
+                        'evidenceIds': ['u1'],
+                      },
                     ]
                   : [],
+              'recommendationMode': 'rule_based',
             };
           case '/v1/reports/multi-child':
             body = {
@@ -159,6 +170,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('학습'), findsOneWidget);
     expect(find.text('무엇을 배우는 게 재미있었어?'), findsOneWidget);
+    expect(find.text('함께할 활동'), findsOneWidget);
+    expect(find.text('더 알아보기'), findsOneWidget);
+    expect(find.textContaining('규칙 기반 추천'), findsOneWidget);
     expect(find.textContaining('2일 / 7일'), findsOneWidget);
     expect(find.textContaining('비교할 기록이 부족'), findsOneWidget);
     expect(find.textContaining('부분 관측'), findsWidgets);

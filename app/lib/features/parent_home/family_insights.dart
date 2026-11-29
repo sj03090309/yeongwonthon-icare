@@ -321,6 +321,17 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       result.data!,
                       key: ValueKey(result.child),
                       openAnalysis: widget.openAnalysis,
+                      openInterest: (keyword) =>
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => ExtendedReportPage(
+                                connection: widget.connection,
+                                childId: result.child!,
+                                period: 'weekly',
+                                initialTopic: keyword,
+                              ),
+                            ),
+                          ),
                       onRetry: retryReading,
                     ),
                   if (analysis) ...[
@@ -374,18 +385,17 @@ class _FamilyInsightsState extends State<FamilyInsights>
                               period == 'weekly' ? '주간 리포트' : '월간 리포트',
                             ),
                           ),
-                        if (result.children.length > 1)
-                          TextButton(
-                            onPressed: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => MultiChildReportPage(
-                                  connection: widget.connection,
-                                  childNames: result.childNames,
-                                ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => MultiChildReportPage(
+                                connection: widget.connection,
+                                childNames: result.childNames,
                               ),
                             ),
-                            child: const Text('다자녀 심층 분석'),
                           ),
+                          child: const Text('다자녀 심층 분석'),
+                        ),
                       ],
                     ),
                 ],
@@ -605,10 +615,12 @@ class _Report extends StatelessWidget {
     this.data, {
     super.key,
     this.openAnalysis,
+    this.openInterest,
     required this.onRetry,
   });
   final _Json data;
   final VoidCallback? openAnalysis;
+  final void Function(String)? openInterest;
   final Future<void> Function() onRetry;
 
   String statusText(String? status) => switch (status) {
@@ -710,6 +722,13 @@ class _Report extends StatelessWidget {
                       interests[index]['description'] as String,
                       style: lettering(15, color: colors.muted),
                     ),
+                    if (openInterest != null)
+                      TextButton(
+                        onPressed: () => openInterest!(
+                          interests[index]['keyword'] as String,
+                        ),
+                        child: const Text('상세 관심사 보기'),
+                      ),
                   ],
                 ),
             ],
