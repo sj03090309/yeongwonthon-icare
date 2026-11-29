@@ -379,6 +379,17 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       result.data!,
                       key: ValueKey(result.child),
                       openAnalysis: widget.openAnalysis,
+                      openInterest: (keyword) =>
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => ExtendedReportPage(
+                                connection: widget.connection,
+                                childId: result.child!,
+                                period: 'weekly',
+                                initialTopic: keyword,
+                              ),
+                            ),
+                          ),
                       onRetry: retryReading,
                     ),
                   if (analysis) ...[
@@ -631,10 +642,12 @@ class _Report extends StatelessWidget {
     this.data, {
     super.key,
     this.openAnalysis,
+    this.openInterest,
     required this.onRetry,
   });
   final _Json data;
   final VoidCallback? openAnalysis;
+  final void Function(String)? openInterest;
   final Future<void> Function() onRetry;
 
   String statusText(String? status) => switch (status) {
@@ -736,6 +749,13 @@ class _Report extends StatelessWidget {
                       interests[index]['description'] as String,
                       style: lettering(15, color: colors.muted),
                     ),
+                    if (openInterest != null)
+                      TextButton(
+                        onPressed: () => openInterest!(
+                          interests[index]['keyword'] as String,
+                        ),
+                        child: const Text('상세 관심사 보기'),
+                      ),
                   ],
                 ),
             ],
