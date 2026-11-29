@@ -13,6 +13,61 @@ abstract final class Palette {
   static const line = Color(0xFFD4DFD7);
   static const conversationPaper = Color(0xFFFCF1D9);
   static const conversationInk = Color(0xFF3E3624);
+
+  static IcareColors of(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? IcareColors.dark
+      : IcareColors.light;
+}
+
+class IcareColors {
+  const IcareColors._({
+    required this.paper,
+    required this.white,
+    required this.ink,
+    required this.muted,
+    required this.brand,
+    required this.forest,
+    required this.mint,
+    required this.line,
+    required this.conversationPaper,
+    required this.conversationInk,
+    required this.onForest,
+    required this.onBrand,
+  });
+
+  final Color paper, white, ink, muted, brand, forest, mint, line;
+  final Color conversationPaper, conversationInk, onForest, onBrand;
+
+  static const light = IcareColors._(
+    paper: Palette.paper,
+    white: Palette.white,
+    ink: Palette.ink,
+    muted: Palette.muted,
+    brand: Palette.brand,
+    forest: Palette.forest,
+    mint: Palette.mint,
+    line: Palette.line,
+    conversationPaper: Palette.conversationPaper,
+    conversationInk: Palette.conversationInk,
+    onForest: Palette.white,
+    onBrand: Palette.white,
+  );
+
+  static const dark = IcareColors._(
+    paper: Color(0xFF141D18),
+    white: Color(0xFF202C25),
+    ink: Color(0xFFE7F1EA),
+    muted: Color(0xFFB8CBBF),
+    brand: Color(0xFF88C4A5),
+    forest: Color(0xFFAFE0C4),
+    mint: Color(0xFF294337),
+    line: Color(0xFF40564A),
+    conversationPaper: Color(0xFF403726),
+    conversationInk: Color(0xFFF5E8CD),
+    onForest: Color(0xFF173225),
+    onBrand: Color(0xFF152F22),
+  );
 }
 
 enum Topic {
@@ -52,7 +107,7 @@ const refreshedAt = '18:40 기준';
 TextStyle lettering(
   double size, {
   FontWeight weight = FontWeight.w500,
-  Color color = Palette.ink,
+  Color? color,
   double height = 1.42,
 }) {
   return TextStyle(
@@ -95,7 +150,7 @@ class IcareInsetGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Palette.white,
+    color: Palette.of(context).white,
     borderRadius: BorderRadius.circular(16),
     clipBehavior: Clip.antiAlias,
     child: Column(
@@ -103,11 +158,11 @@ class IcareInsetGroup extends StatelessWidget {
       children: [
         for (final (index, child) in children.indexed) ...[
           if (index > 0)
-            const Divider(
+            Divider(
               height: 1,
               indent: 16,
               endIndent: 16,
-              color: Palette.line,
+              color: Palette.of(context).line,
             ),
           child,
         ],
@@ -131,30 +186,33 @@ class IcareInsetAction extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    enabled: onTap != null,
-    button: true,
-    child: ListTile(
-      onTap: onTap,
+  Widget build(BuildContext context) {
+    final palette = Palette.of(context);
+    return Semantics(
+      container: true,
       enabled: onTap != null,
-      minTileHeight: 54,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-      leading: Icon(icon, size: 21, color: Palette.brand),
-      title: Text(
-        title,
-        style: lettering(
-          16,
-          weight: FontWeight.w700,
-          color: onTap == null ? Palette.muted : Palette.ink,
+      button: true,
+      child: ListTile(
+        onTap: onTap,
+        enabled: onTap != null,
+        minTileHeight: 54,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        leading: Icon(icon, size: 21, color: palette.brand),
+        title: Text(
+          title,
+          style: lettering(
+            16,
+            weight: FontWeight.w700,
+            color: onTap == null ? palette.muted : palette.ink,
+          ),
         ),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle!, style: lettering(14, color: palette.muted)),
+        trailing: Icon(Icons.chevron_right_rounded, color: palette.muted),
       ),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle!, style: lettering(14, color: Palette.muted)),
-      trailing: const Icon(Icons.chevron_right_rounded, color: Palette.muted),
-    ),
-  );
+    );
+  }
 }
 
 class KoreanText extends StatelessWidget {

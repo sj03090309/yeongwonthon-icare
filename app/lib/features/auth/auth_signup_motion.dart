@@ -14,6 +14,7 @@ class AuthStepProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final diameter = math.max(
       34.0,
@@ -34,7 +35,7 @@ class AuthStepProgress extends StatelessWidget {
                 child: SizedBox(
                   height: 3,
                   child: ColoredBox(
-                    color: Palette.line,
+                    color: colors.line,
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: step / (_labels.length - 1)),
                       duration: reduceMotion
@@ -44,7 +45,7 @@ class AuthStepProgress extends StatelessWidget {
                       builder: (context, progress, _) => FractionallySizedBox(
                         widthFactor: progress,
                         alignment: Alignment.centerLeft,
-                        child: const ColoredBox(color: Palette.brand),
+                        child: ColoredBox(color: colors.brand),
                       ),
                     ),
                   ),
@@ -93,17 +94,18 @@ class _ProgressStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final status = done
         ? '완료'
         : current
         ? '현재 단계'
         : '예정';
     final fill = done
-        ? Palette.mint
+        ? colors.mint
         : current
-        ? Palette.forest
-        : Palette.paper;
-    final foreground = current ? Palette.white : Palette.muted;
+        ? colors.forest
+        : colors.paper;
+    final foreground = current ? colors.onForest : colors.muted;
     final duration = reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 220);
@@ -159,7 +161,7 @@ class _ProgressStep extends StatelessWidget {
               style: lettering(
                 12,
                 weight: current ? FontWeight.w700 : FontWeight.w600,
-                color: current ? Palette.ink : Palette.muted,
+                color: current ? colors.ink : colors.muted,
               ),
             ),
           ],
@@ -189,6 +191,7 @@ class AuthOtpField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final height = math.max(
       54.0,
@@ -253,7 +256,7 @@ class AuthOtpField extends StatelessWidget {
                               opacity: merge,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: Palette.mint,
+                                  color: colors.mint,
                                   borderRadius: BorderRadius.circular(
                                     height / 2,
                                   ),
@@ -333,14 +336,15 @@ class _OtpDigit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     return AnimatedContainer(
       duration: reduceMotion
           ? Duration.zero
           : const Duration(milliseconds: 160),
       decoration: BoxDecoration(
-        color: focused ? Palette.mint : Palette.paper,
+        color: focused ? colors.mint : colors.paper,
         borderRadius: BorderRadius.circular(14 * (1 - merge)),
-        border: Border.all(color: focused ? Palette.brand : Palette.line),
+        border: Border.all(color: focused ? colors.brand : colors.line),
       ),
       alignment: Alignment.center,
       child: digit.isEmpty
@@ -349,7 +353,7 @@ class _OtpDigit extends StatelessWidget {
                     width: 2,
                     height: 20,
                     decoration: BoxDecoration(
-                      color: Palette.brand,
+                      color: colors.brand,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   )
@@ -386,16 +390,22 @@ class AuthPasswordStrength extends StatelessWidget {
   final String password;
 
   static const _labels = ['강도 확인', '약함', '보통', '좋음', '강함'];
-  static const _colors = [
-    Palette.line,
-    Color(0xFFA75551),
-    Color(0xFFAD754F),
-    Color(0xFFA18A50),
-    Palette.brand,
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final strengthColors = [
+      colors.line,
+      const Color(0xFFA75551),
+      const Color(0xFFAD754F),
+      const Color(0xFFA18A50),
+      colors.brand,
+    ];
+    if (dark) {
+      strengthColors[1] = const Color(0xFFD98D87);
+      strengthColors[2] = const Color(0xFFD49B76);
+      strengthColors[3] = const Color(0xFFE0C078);
+    }
     final score = authPasswordScore(password);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final duration = reduceMotion
@@ -416,7 +426,7 @@ class AuthPasswordStrength extends StatelessWidget {
                     child: SizedBox(
                       height: 5,
                       child: ColoredBox(
-                        color: Palette.line,
+                        color: colors.line,
                         child: TweenAnimationBuilder<double>(
                           tween: Tween(begin: 0, end: index < score ? 1 : 0),
                           duration: duration,
@@ -430,7 +440,7 @@ class AuthPasswordStrength extends StatelessWidget {
                             alignment: Alignment.centerLeft,
                             child: AnimatedContainer(
                               duration: duration,
-                              color: _colors[score],
+                              color: strengthColors[score],
                             ),
                           ),
                         ),
@@ -473,7 +483,7 @@ class AuthPasswordStrength extends StatelessWidget {
             ),
             Text(
               '8자 이상 · 영문 · 숫자 · 특수문자',
-              style: lettering(12, color: Palette.muted),
+              style: lettering(12, color: colors.muted),
             ),
           ],
         ),
@@ -489,14 +499,17 @@ class _CheckMark extends StatelessWidget {
   final double progress;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _CheckPainter(progress));
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _CheckPainter(progress, Palette.of(context).forest),
+  );
 }
 
 class _CheckPainter extends CustomPainter {
-  const _CheckPainter(this.progress);
+  const _CheckPainter(this.progress, this.color);
 
   final double progress;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -508,7 +521,7 @@ class _CheckPainter extends CustomPainter {
     canvas.drawPath(
       metric.extractPath(0, metric.length * progress),
       Paint()
-        ..color = Palette.forest
+        ..color = color
         ..strokeWidth = 2.1
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
@@ -518,5 +531,5 @@ class _CheckPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CheckPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.progress != progress || oldDelegate.color != color;
 }

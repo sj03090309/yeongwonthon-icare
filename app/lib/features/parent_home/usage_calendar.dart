@@ -227,6 +227,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final selection = _selection();
     final results = selection == null
         ? null
@@ -243,7 +244,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                 Expanded(
                   child: Text(
                     widget.sourceLabel,
-                    style: lettering(13, color: Palette.muted),
+                    style: lettering(13, color: colors.muted),
                   ),
                 ),
                 TextButton.icon(
@@ -254,7 +255,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
               ],
             ),
             Material(
-              color: Palette.white,
+              color: colors.white,
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
@@ -291,16 +292,16 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                               ),
                             ),
                           ),
-                          side: const WidgetStatePropertyAll(
-                            BorderSide(color: Palette.line),
+                          side: WidgetStatePropertyAll(
+                            BorderSide(color: colors.line),
                           ),
                           backgroundColor: WidgetStateProperty.resolveWith(
                             (states) => states.contains(WidgetState.selected)
-                                ? Palette.mint
-                                : Palette.white,
+                                ? colors.mint
+                                : colors.white,
                           ),
-                          foregroundColor: const WidgetStatePropertyAll(
-                            Palette.forest,
+                          foregroundColor: WidgetStatePropertyAll(
+                            colors.forest,
                           ),
                         ),
                         segments: const [
@@ -317,7 +318,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                         padding: const EdgeInsets.fromLTRB(12, 7, 12, 2),
                         child: Text(
                           _anchor == null ? '시작 날짜를 선택하세요.' : '종료 날짜를 선택하세요.',
-                          style: lettering(13, color: Palette.muted),
+                          style: lettering(13, color: colors.muted),
                         ),
                       )
                     else if (_records.isNotEmpty)
@@ -325,11 +326,11 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                         padding: const EdgeInsets.fromLTRB(12, 7, 12, 2),
                         child: Row(
                           children: [
-                            const SizedBox.square(
+                            SizedBox.square(
                               dimension: 5,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: Palette.brand,
+                                  color: colors.brand,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -338,7 +339,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                             Expanded(
                               child: Text(
                                 '점은 이용 기록이 있는 날을 뜻해요.',
-                                style: lettering(13, color: Palette.muted),
+                                style: lettering(13, color: colors.muted),
                               ),
                             ),
                           ],
@@ -375,7 +376,10 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
         Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(label, style: lettering(12, color: Palette.muted)),
+            child: Text(
+              label,
+              style: lettering(12, color: Palette.of(context).muted),
+            ),
           ),
         ),
     ],
@@ -458,7 +462,9 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
         ),
         IconButton(
           tooltip: '이전 달',
-          style: IconButton.styleFrom(backgroundColor: Palette.paper),
+          style: IconButton.styleFrom(
+            backgroundColor: Palette.of(context).paper,
+          ),
           onPressed:
               _monthAvailable(DateTime.utc(_month.year, _month.month - 1))
               ? () => _changeMonth(-1)
@@ -468,7 +474,9 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
         const SizedBox(width: 3),
         IconButton(
           tooltip: '다음 달',
-          style: IconButton.styleFrom(backgroundColor: Palette.paper),
+          style: IconButton.styleFrom(
+            backgroundColor: Palette.of(context).paper,
+          ),
           onPressed: _month.isBefore(_monthOf(_through))
               ? () => _changeMonth(1)
               : null,
@@ -626,6 +634,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
     bool firstInMonth = false,
     bool lastInMonth = false,
   }) {
+    final colors = Palette.of(context);
     final selectable = _dateAvailable(date);
     final picked =
         first != null && !date.isBefore(first) && !date.isAfter(last!);
@@ -641,9 +650,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
         ? () => _pick(date)
         : null;
     const cap = Radius.circular(18);
-    final markFill = preview
-        ? Palette.mint.withValues(alpha: .55)
-        : Palette.mint;
+    final markFill = preview ? colors.mint.withValues(alpha: .55) : colors.mint;
     return Semantics(
       button: true,
       enabled: selectable,
@@ -687,8 +694,8 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                   style: lettering(
                     14,
                     color: selectable
-                        ? Palette.ink
-                        : Palette.muted.withValues(alpha: .56),
+                        ? colors.ink
+                        : colors.muted.withValues(alpha: .56),
                     weight: picked ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
@@ -700,8 +707,8 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                 child: SizedBox.square(
                   dimension: 36,
                   child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      color: Palette.forest,
+                    decoration: BoxDecoration(
+                      color: colors.forest,
                       shape: BoxShape.circle,
                     ),
                     child: FittedBox(
@@ -710,7 +717,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                         '${date.day}',
                         style: lettering(
                           14,
-                          color: Palette.white,
+                          color: colors.onForest,
                           weight: FontWeight.w700,
                         ),
                       ),
@@ -725,7 +732,7 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                     dimension: 4,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: selectedEnd ? Palette.white : Palette.brand,
+                        color: selectedEnd ? colors.onForest : colors.brand,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -747,6 +754,7 @@ class _UsageResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final (first, last) = selection;
     final isRange = first != last;
     final firstLabel = _UsageCalendarPageState._shortDate(first);
@@ -768,7 +776,7 @@ class _UsageResults extends StatelessWidget {
       liveRegion: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Palette.white,
+          color: colors.white,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Padding(
@@ -787,7 +795,7 @@ class _UsageResults extends StatelessWidget {
               if (days.isEmpty)
                 Text(
                   isRange ? '선택한 기간에 이용 기록이 없어요.' : '$firstLabel에는 이용 기록이 없어요.',
-                  style: lettering(15, color: Palette.muted),
+                  style: lettering(15, color: colors.muted),
                 )
               else ...[
                 const SizedBox(height: 3),
@@ -803,21 +811,21 @@ class _UsageResults extends StatelessWidget {
                         TextSpan(text: ' · ${days.length}/$spanDays일 기록'),
                     ],
                   ),
-                  style: lettering(13, color: Palette.muted),
+                  style: lettering(13, color: colors.muted),
                 ),
                 const SizedBox(height: 14),
-                const Divider(height: 1, color: Palette.line),
+                Divider(height: 1, color: colors.line),
                 const SizedBox(height: 12),
                 Semantics(
                   header: true,
                   child: Text(
                     '앱별 이용시간',
-                    style: lettering(14, color: Palette.muted),
+                    style: lettering(14, color: colors.muted),
                   ),
                 ),
               ],
               for (final (index, day) in days.indexed) ...[
-                if (index != 0) const Divider(height: 20, color: Palette.line),
+                if (index != 0) Divider(height: 20, color: colors.line),
                 if (isRange)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 5),
@@ -830,13 +838,13 @@ class _UsageResults extends StatelessWidget {
                         ),
                         Text(
                           formatUsageDuration(day.totalMs),
-                          style: lettering(14, color: Palette.muted),
+                          style: lettering(14, color: colors.muted),
                         ),
                       ],
                     ),
                   ),
                 for (final (index, app) in day.apps.indexed) ...[
-                  if (index != 0) const Divider(height: 1, color: Palette.line),
+                  if (index != 0) Divider(height: 1, color: colors.line),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(

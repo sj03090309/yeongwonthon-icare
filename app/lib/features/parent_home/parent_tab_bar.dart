@@ -36,12 +36,14 @@ class ParentTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
+    final brightness = Theme.of(context).brightness;
     final labelSize = MediaQuery.textScalerOf(context).scale(12);
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 10),
       child: glass.LiquidGlassWidgets.wrap(
-        theme: const glass.GlassThemeData.ios26(brightness: Brightness.light),
+        theme: glass.GlassThemeData.ios26(brightness: brightness),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
           child: Stack(
@@ -87,11 +89,13 @@ class ParentTabBar extends StatelessWidget {
                   selectedLabelStyle: const TextStyle(
                     fontWeight: FontWeight.w700,
                   ),
-                  selectedIconColor: Palette.forest,
-                  selectedLabelColor: Palette.forest,
-                  unselectedIconColor: Palette.muted,
-                  unselectedLabelColor: Palette.muted,
-                  indicatorColor: const Color(0x30698477),
+                  selectedIconColor: colors.forest,
+                  selectedLabelColor: colors.forest,
+                  unselectedIconColor: colors.muted,
+                  unselectedLabelColor: colors.muted,
+                  indicatorColor: brightness == Brightness.dark
+                      ? colors.brand.withValues(alpha: .18)
+                      : const Color(0x30698477),
                 ),
               ),
             ],

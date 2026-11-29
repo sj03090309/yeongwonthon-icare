@@ -41,9 +41,9 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
           Material(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: Palette.line),
+              side: BorderSide(color: Palette.of(context).line),
             ),
-            color: Palette.white,
+            color: Palette.of(context).white,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => Navigator.of(context).push<void>(
@@ -70,7 +70,10 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                               Text(
                                 widget.data.subscriptionError ??
                                     '이용권을 확인하고 있어요.',
-                                style: lettering(14, color: Palette.muted),
+                                style: lettering(
+                                  14,
+                                  color: Palette.of(context).muted,
+                                ),
                               ),
                             ],
                           ] else ...[
@@ -90,7 +93,10 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                             const SizedBox(height: 3),
                             Text(
                               '${_price(current.monthlyPriceKrw)} · 가상 구독',
-                              style: lettering(14, color: Palette.muted),
+                              style: lettering(
+                                14,
+                                color: Palette.of(context).muted,
+                              ),
                             ),
                           ],
                         ],
@@ -103,14 +109,14 @@ class _BillingAccountCardState extends State<BillingAccountCard> {
                         textAlign: TextAlign.end,
                         style: lettering(
                           13,
-                          color: Palette.forest,
+                          color: Palette.of(context).forest,
                           weight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
-                      color: Palette.forest,
+                      color: Palette.of(context).forest,
                     ),
                   ],
                 ),
@@ -177,7 +183,7 @@ class _BillingPageState extends State<BillingPage> {
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: Palette.white,
+      backgroundColor: Palette.of(context).white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -213,7 +219,7 @@ class _BillingPageState extends State<BillingPage> {
                     label: '플랜 표시 가격',
                     value: _price(plan.monthlyPriceKrw),
                   ),
-                  const Divider(height: 24, color: Palette.line),
+                  Divider(height: 24, color: Palette.of(context).line),
                   const _CheckoutRow(
                     label: '실제 청구 금액',
                     value: '0원',
@@ -224,7 +230,7 @@ class _BillingPageState extends State<BillingPage> {
                     canConfirm
                         ? '가상 구독으로 실제 결제가 발생하지 않아요.'
                         : '이용권 상태가 바뀌었어요. 플랜을 다시 확인해 주세요.',
-                    style: lettering(14, color: Palette.muted),
+                    style: lettering(14, color: Palette.of(context).muted),
                   ),
                   const SizedBox(height: 20),
                   FilledButton(
@@ -298,7 +304,7 @@ class _BillingPageState extends State<BillingPage> {
                 '가상 구독 · 실제 결제 없음',
                 style: lettering(
                   14,
-                  color: Palette.muted,
+                  color: Palette.of(context).muted,
                   weight: FontWeight.w700,
                 ),
               ),
@@ -409,9 +415,9 @@ class _PlanDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Palette.white,
+      color: Palette.of(context).white,
       borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: Palette.line),
+      border: Border.all(color: Palette.of(context).line),
     ),
     child: Padding(
       padding: const EdgeInsets.all(17),
@@ -432,7 +438,7 @@ class _PlanDetails extends StatelessWidget {
                   '이용 중',
                   style: lettering(
                     13,
-                    color: Palette.forest,
+                    color: Palette.of(context).forest,
                     weight: FontWeight.w700,
                   ),
                 ),
@@ -446,16 +452,16 @@ class _PlanDetails extends StatelessWidget {
           BillingRollingLine(
             label: plan.monthlyPriceKrw == 0 ? '무료 이용권' : '월 표시 가격 · 실제 청구 0원',
           ),
-          const Divider(height: 28, color: Palette.line),
+          Divider(height: 28, color: Palette.of(context).line),
           Text('모든 플랜에 포함', style: lettering(15, weight: FontWeight.w700)),
           const SizedBox(height: 3),
           Text(
             '사용 기록 조회와 목표 설정, 기본 관심사 TOP 5, '
             '기본 대화·활동 추천, 학부모 커뮤니티',
-            style: lettering(14, color: Palette.muted),
+            style: lettering(14, color: Palette.of(context).muted),
           ),
           if (plan.benefits.isNotEmpty) ...[
-            const Divider(height: 28, color: Palette.line),
+            Divider(height: 28, color: Palette.of(context).line),
             Text(
               '이 플랜에서 추가되는 혜택',
               style: lettering(15, weight: FontWeight.w700),
@@ -474,8 +480,8 @@ class _PlanDetails extends StatelessWidget {
                           ? Icons.check_rounded
                           : Icons.schedule_rounded,
                       color: availableBenefits.contains(item)
-                          ? Palette.forest
-                          : Palette.muted,
+                          ? Palette.of(context).forest
+                          : Palette.of(context).muted,
                       size: 17,
                     ),
                   ),
@@ -485,7 +491,7 @@ class _PlanDetails extends StatelessWidget {
                       availableBenefits.contains(item)
                           ? item.label
                           : '${item.label} · 제공 예정',
-                      style: lettering(14, color: Palette.muted),
+                      style: lettering(14, color: Palette.of(context).muted),
                     ),
                   ),
                 ],
@@ -518,7 +524,9 @@ class _CheckoutRow extends StatelessWidget {
             label,
             style: lettering(
               14,
-              color: emphasized ? Palette.ink : Palette.muted,
+              color: emphasized
+                  ? Palette.of(context).ink
+                  : Palette.of(context).muted,
             ),
           ),
         ),
@@ -529,7 +537,9 @@ class _CheckoutRow extends StatelessWidget {
             textAlign: TextAlign.end,
             style: lettering(
               emphasized ? 18 : 14,
-              color: emphasized ? Palette.forest : Palette.ink,
+              color: emphasized
+                  ? Palette.of(context).forest
+                  : Palette.of(context).ink,
               weight: FontWeight.w700,
             ),
           ),
@@ -547,9 +557,16 @@ class BillingPlanBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final (background, ink) = id == BillingPlanId.blue
-        ? (const Color(0xFFE3EEF7), const Color(0xFF254A69))
-        : (Palette.conversationPaper, const Color(0xFF69491D));
+        ? dark
+              ? (const Color(0xFF22394B), const Color(0xFFB7D8EE))
+              : (const Color(0xFFE3EEF7), const Color(0xFF254A69))
+        : (
+            colors.conversationPaper,
+            dark ? colors.conversationInk : const Color(0xFF69491D),
+          );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: background,

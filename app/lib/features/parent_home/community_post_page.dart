@@ -123,7 +123,7 @@ class CommunityListRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          const Icon(Icons.chevron_right, color: Palette.muted, size: 20),
+          Icon(Icons.chevron_right, color: Palette.of(context).muted, size: 20),
         ],
       ),
     ),
@@ -177,7 +177,7 @@ class CommunityPostArticle extends StatelessWidget {
             style: lettering(16, weight: FontWeight.w400, height: 1.62),
           ),
           const SizedBox(height: 28),
-          const Divider(height: 1, color: Palette.line),
+          Divider(height: 1, color: Palette.of(context).line),
           const SizedBox(height: 14),
           Semantics(
             header: true,
@@ -191,11 +191,11 @@ class CommunityPostArticle extends StatelessWidget {
               padding: const EdgeInsets.only(top: 5),
               child: Text(
                 '아직 댓글이 없어요.',
-                style: lettering(14, color: Palette.muted),
+                style: lettering(14, color: Palette.of(context).muted),
               ),
             ),
           for (final (index, comment) in comments.indexed) ...[
-            if (index > 0) const Divider(height: 1, color: Palette.line),
+            if (index > 0) Divider(height: 1, color: Palette.of(context).line),
             comment,
           ],
         ],
@@ -212,7 +212,11 @@ class _CommunityTags extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     tags.join(' · '),
-    style: lettering(13, weight: FontWeight.w600, color: Palette.forest),
+    style: lettering(
+      13,
+      weight: FontWeight.w600,
+      color: Palette.of(context).forest,
+    ),
   );
 }
 
@@ -224,7 +228,10 @@ class _CommunityByline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = Text(author, style: lettering(13, color: Palette.muted));
+    final name = Text(
+      author,
+      style: lettering(13, color: Palette.of(context).muted),
+    );
     final level = badge;
     if (level == null || level == BillingPlanId.basic) return name;
     return Wrap(

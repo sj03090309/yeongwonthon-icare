@@ -39,6 +39,9 @@ class _AuthPageState extends State<AuthPage> {
   static const _fieldSurface = Color(0xFFF0F3EF);
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
+  IcareColors get _colors => Palette.of(context);
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
+
   final _scroll = ScrollController();
   final _loginEmail = TextEditingController();
   final _loginPassword = TextEditingController();
@@ -220,10 +223,10 @@ class _AuthPageState extends State<AuthPage> {
       labelText: label,
       hintText: hint,
       floatingLabelBehavior: FloatingLabelBehavior.always,
-      labelStyle: lettering(15, color: Palette.muted),
-      hintStyle: lettering(16, color: Palette.muted),
+      labelStyle: lettering(15, color: _colors.muted),
+      hintStyle: lettering(16, color: _colors.muted),
       filled: true,
-      fillColor: _fieldSurface,
+      fillColor: _dark ? _colors.white : _fieldSurface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -231,14 +234,14 @@ class _AuthPageState extends State<AuthPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Palette.brand, width: 1.25),
+        borderSide: BorderSide(color: _colors.brand, width: 1.25),
       ),
       suffixIcon: togglePassword == null
           ? null
           : IconButton(
               onPressed: togglePassword,
               tooltip: passwordVisible == true ? '비밀번호 숨기기' : '비밀번호 보기',
-              color: Palette.muted,
+              color: _colors.muted,
               icon: Icon(
                 passwordVisible == true
                     ? Icons.visibility_off_outlined
@@ -256,8 +259,8 @@ class _AuthPageState extends State<AuthPage> {
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 54),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        backgroundColor: Palette.forest,
-        foregroundColor: Palette.white,
+        backgroundColor: _colors.forest,
+        foregroundColor: _colors.onForest,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
         textStyle: lettering(16, weight: FontWeight.w700),
       ),
@@ -270,7 +273,7 @@ class _AuthPageState extends State<AuthPage> {
         onPressed: action,
         style: TextButton.styleFrom(
           minimumSize: const Size(0, 48),
-          foregroundColor: example ? Palette.muted : Palette.forest,
+          foregroundColor: example ? _colors.muted : _colors.forest,
           textStyle: lettering(example ? 13 : 15, weight: FontWeight.w600),
         ),
         child: Text(label, textAlign: TextAlign.center),
@@ -287,7 +290,7 @@ class _AuthPageState extends State<AuthPage> {
         ),
       ),
       const SizedBox(height: 10),
-      Text(detail, style: lettering(15, color: Palette.muted)),
+      Text(detail, style: lettering(15, color: _colors.muted)),
       const SizedBox(height: 26),
     ],
   );
@@ -298,7 +301,12 @@ class _AuthPageState extends State<AuthPage> {
       liveRegion: true,
       child: Text(
         message,
-        style: lettering(14, color: const Color(0xFF9A3638)),
+        style: lettering(
+          14,
+          color: _dark
+              ? Theme.of(context).colorScheme.error
+              : const Color(0xFF9A3638),
+        ),
       ),
     ),
   );
@@ -464,7 +472,7 @@ class _AuthPageState extends State<AuthPage> {
               liveRegion: true,
               child: Text(
                 '가족 코드 입력 화면의 미리보기예요.',
-                style: lettering(14, color: Palette.muted),
+                style: lettering(14, color: _colors.muted),
               ),
             )
           : null,
@@ -518,7 +526,7 @@ class _AuthPageState extends State<AuthPage> {
         if (!didPop) _back();
       },
       child: Scaffold(
-        backgroundColor: _surface,
+        backgroundColor: _dark ? _colors.paper : _surface,
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
@@ -533,7 +541,7 @@ class _AuthPageState extends State<AuthPage> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: BackButton(
-                        color: Palette.forest,
+                        color: _colors.forest,
                         onPressed: _back,
                       ),
                     ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../parent_home/account_settings_page.dart';
 import '../parent_home/design.dart';
 import '../parent_home/parent_home.dart';
 import 'auth_page.dart';
@@ -167,10 +168,22 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
                   style: lettering(24, weight: FontWeight.w800),
                 ),
                 const SizedBox(height: 10),
-                if (user.email case final email?)
-                  Text(email, style: lettering(15, color: Palette.muted)),
-                const SizedBox(height: 10),
                 Text('운영 도구는 기존 관리자 콘솔에서 사용해 주세요.', style: lettering(15)),
+                const SizedBox(height: 24),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    '내 정보',
+                    style: lettering(17, weight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (user.email case final email?)
+                  Text(
+                    email,
+                    style: lettering(15, color: Palette.of(context).muted),
+                  ),
+                const AccountSettingsEntry(),
               ],
             )
           : ParentHome(key: ValueKey(user.id), designPreview: true),
