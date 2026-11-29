@@ -279,7 +279,11 @@ class _BillingPageState extends State<BillingPage> {
             behavior: SnackBarBehavior.floating,
             content: Row(
               children: [
-                const Icon(Icons.check_circle_outline_rounded, size: 20),
+                Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onInverseSurface,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
