@@ -58,7 +58,6 @@ class _AuthPageState extends State<AuthPage> {
   var _codeVerified = false;
   var _showLoginPassword = false;
   var _showNewPassword = false;
-  var _editingLogin = false;
   var _childCodePreviewed = false;
   var _submittingLogin = false;
 
@@ -67,7 +66,6 @@ class _AuthPageState extends State<AuthPage> {
     setState(() {
       _screen = screen;
       _error = null;
-      _editingLogin = false;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (screen == _Screen.code && !_codeVerified) {
@@ -316,36 +314,25 @@ class _AuthPageState extends State<AuthPage> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       AuthReadAlong(
-        enabled: !_editingLogin && MediaQuery.viewInsetsOf(context).bottom == 0,
+        enabled:
+            !_submittingLogin && MediaQuery.viewInsetsOf(context).bottom == 0,
       ),
       const SizedBox(height: 36),
-      Focus(
-        canRequestFocus: false,
-        onFocusChange: (value) {
-          if (mounted && _screen == _Screen.login && _editingLogin != value) {
-            setState(() => _editingLogin = value);
-          }
-        },
-        child: Column(
-          children: [
-            _field(
-              controller: _loginEmail,
-              label: '이메일',
-              hint: '이메일 주소',
-              keyboard: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 12),
-            _field(
-              controller: _loginPassword,
-              label: '비밀번호',
-              hint: '비밀번호 입력',
-              passwordVisible: _showLoginPassword,
-              togglePassword: () =>
-                  setState(() => _showLoginPassword = !_showLoginPassword),
-              submit: _submitLogin,
-            ),
-          ],
-        ),
+      _field(
+        controller: _loginEmail,
+        label: '이메일',
+        hint: '이메일 주소',
+        keyboard: TextInputType.emailAddress,
+      ),
+      const SizedBox(height: 12),
+      _field(
+        controller: _loginPassword,
+        label: '비밀번호',
+        hint: '비밀번호 입력',
+        passwordVisible: _showLoginPassword,
+        togglePassword: () =>
+            setState(() => _showLoginPassword = !_showLoginPassword),
+        submit: _submitLogin,
       ),
       if (_error case final message?) _message(message),
       const SizedBox(height: 18),

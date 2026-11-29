@@ -27,14 +27,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('첫 멘트가 한 번 멈췄다가 버튼 없이 다시 재생된다', (tester) async {
+  testWidgets('첫 멘트가 단어별로 바뀌고 키보드를 닫으면 처음부터 이어진다', (tester) async {
     _setViewport(tester, const Size(390, 844));
     await _openAuthPage(tester);
+    final resting = _headlineColors(tester);
+    expect(resting.toSet(), hasLength(1));
 
-    await tester.pump(const Duration(seconds: 5));
-    expect(tester.hasRunningAnimations, isFalse);
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    expect(_headlineColors(tester), resting);
+    await tester.pump(const Duration(milliseconds: 400));
+    final reading = _headlineColors(tester);
+    expect(reading[0], isNot(reading[1]));
+    expect(reading[1], reading[2]);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(_headlineColors(tester)[0], resting[0]);
+    expect(_headlineColors(tester)[1], reading[0]);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pump();
+    expect(_headlineColors(tester), resting);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    expect(_headlineColors(tester), reading);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(_headlineColors(tester), resting);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(_headlineColors(tester), reading);
     await tester.pumpAndSettle();
   });
 
@@ -91,6 +112,10 @@ void main() {
     );
 
     expect(find.byType(AuthReadAlong), findsOneWidget);
+    final resting = _headlineColors(tester);
+    expect(resting.toSet(), hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    expect(_headlineColors(tester), resting);
     await _tap(tester, '회원가입');
     await _tap(tester, '예시 이메일 입력');
     await _tap(tester, '인증 코드 받기');
@@ -101,6 +126,20 @@ void main() {
     expect(find.text('인증 완료'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+List<Color?> _headlineColors(WidgetTester tester) {
+  final headline = tester.widget<Text>(
+    find.descendant(
+      of: find.byType(AuthReadAlong),
+      matching: find.byType(Text),
+    ),
+  );
+  return (headline.textSpan! as TextSpan).children!
+      .whereType<TextSpan>()
+      .where((span) => span.style != null)
+      .map((span) => span.style!.color)
+      .toList();
 }
 
 void _setViewport(WidgetTester tester, Size size) {
