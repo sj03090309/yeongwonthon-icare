@@ -23,7 +23,9 @@ enum _Screen {
 }
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key});
+  const AuthPage({super.key, this.onLogin});
+
+  final Future<String?> Function(String email, String password)? onLogin;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -54,6 +56,7 @@ class _AuthPageState extends State<AuthPage> {
   var _showNewPassword = false;
   var _editingLogin = false;
   var _childCodePreviewed = false;
+  var _submittingLogin = false;
 
   void _show(_Screen screen) {
     FocusScope.of(context).unfocus();
@@ -95,18 +98,37 @@ class _AuthPageState extends State<AuthPage> {
     if (_error != null) setState(() => _error = null);
   }
 
-  void _submitLogin() {
-    if (!_emailPattern.hasMatch(_loginEmail.text.trim())) {
+  Future<void> _submitLogin() async {
+    if (_submittingLogin) return;
+    final email = _loginEmail.text.trim();
+    final password = _loginPassword.text;
+    if (!_emailPattern.hasMatch(email)) {
       _fail('이메일 주소를 확인해 주세요.');
       return;
     }
-    if (_loginPassword.text.isEmpty) {
+    if (password.isEmpty) {
       _fail('비밀번호를 입력해 주세요.');
       return;
     }
-    _loginPassword.clear();
-    _showLoginPassword = false;
-    _show(_Screen.loginPreview);
+    final login = widget.onLogin;
+    if (login == null) {
+      _loginPassword.clear();
+      _showLoginPassword = false;
+      _show(_Screen.loginPreview);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _submittingLogin = true;
+      _error = null;
+    });
+    final error = await login(email, password);
+    if (!mounted) return;
+    if (error == null) _loginPassword.clear();
+    setState(() {
+      _submittingLogin = false;
+      _error = error;
+    });
   }
 
   void _requestCode() {
@@ -227,7 +249,7 @@ class _AuthPageState extends State<AuthPage> {
     ),
   );
 
-  Widget _primary(String label, VoidCallback action) => SizedBox(
+  Widget _primary(String label, VoidCallback? action) => SizedBox(
     width: double.infinity,
     child: FilledButton(
       onPressed: action,
@@ -243,7 +265,7 @@ class _AuthPageState extends State<AuthPage> {
     ),
   );
 
-  Widget _link(String label, VoidCallback action, {bool example = false}) =>
+  Widget _link(String label, VoidCallback? action, {bool example = false}) =>
       TextButton(
         onPressed: action,
         style: TextButton.styleFrom(
@@ -318,25 +340,32 @@ class _AuthPageState extends State<AuthPage> {
       ),
       if (_error case final message?) _message(message),
       const SizedBox(height: 18),
-      _primary('로그인', _submitLogin),
+      _primary(
+        _submittingLogin ? '로그인 중…' : '로그인',
+        _submittingLogin ? null : _submitLogin,
+      ),
       const SizedBox(height: 6),
       Center(
         child: Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,
           children: [
-            _link('회원가입', () => _show(_Screen.email)),
-            _link('자녀 기기 연결', () => _show(_Screen.child)),
+            _link('회원가입', _submittingLogin ? null : () => _show(_Screen.email)),
+            _link(
+              '자녀 기기 연결',
+              _submittingLogin ? null : () => _show(_Screen.child),
+            ),
           ],
         ),
       ),
-      Center(
-        child: _link('예시 계정 입력', () {
-          _loginEmail.text = _exampleEmail;
-          _loginPassword.text = _examplePassword;
-          _clearError();
-        }, example: true),
-      ),
+      if (widget.onLogin == null)
+        Center(
+          child: _link('예시 계정 입력', () {
+            _loginEmail.text = _exampleEmail;
+            _loginPassword.text = _examplePassword;
+            _clearError();
+          }, example: true),
+        ),
     ],
   );
 

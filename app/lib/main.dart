@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'features/auth/android_auth_gate.dart';
 import 'features/auth/auth_page.dart';
 import 'features/parent_home/design.dart';
 import 'features/parent_home/parent_home.dart';
@@ -45,11 +46,20 @@ Future<void> main() => runIcareApp(const IcareApp());
 Future<void> runIcareApp(IcareApp app) async {
   WidgetsFlutterBinding.ensureInitialized();
   await glass.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-  if (app._usesAndroidAuth) {
+  if (app._usesAndroidAuth && app.androidAuth == null) {
     await Supabase.initialize(
       url: 'https://huwyumreafiiovbhzjhs.supabase.co',
       publishableKey: 'sb_publishable_3jj8pvjMySYEqW2BiE6Tpg_478Sl7XH',
     );
+    runApp(
+      IcareApp(
+        key: app.key,
+        designPreview: app.designPreview,
+        parentHomeEntry: app.parentHomeEntry,
+        androidAuth: Supabase.instance.client.auth,
+      ),
+    );
+    return;
   }
   runApp(app);
 }
@@ -61,9 +71,11 @@ class IcareApp extends StatelessWidget {
     this.parentHomeEntry = const bool.fromEnvironment(
       'ICARE_PARENT_HOME_ENTRY',
     ),
+    this.androidAuth,
   });
   final bool designPreview;
   final bool parentHomeEntry;
+  final GoTrueClient? androidAuth;
 
   bool get _usesAndroidAuth =>
       !kIsWeb &&
@@ -111,9 +123,12 @@ class IcareApp extends StatelessWidget {
           ),
         ),
       ),
-      home: _usesAndroidAuth
-          ? const AuthPage()
-          : ParentHome(designPreview: designPreview),
+      home: !_usesAndroidAuth
+          ? ParentHome(designPreview: designPreview)
+          : switch (androidAuth) {
+              final auth? => AndroidAuthGate(auth: auth),
+              null => const AuthPage(),
+            },
     );
   }
 }
