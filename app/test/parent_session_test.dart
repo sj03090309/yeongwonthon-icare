@@ -49,16 +49,17 @@ void main() {
   for (final status in [200, 401, 503]) {
     testWidgets('부모 화면 진입 시 저장된 세션을 검증한다 ($status)', (tester) async {
       final store = MemoryStore();
+      var responseStatus = status;
       final connection = CommunityConnection(
         'https://example.test',
         sessionStore: store,
         client: MockClient((request) async {
           expect(request.headers['authorization'], 'Bearer saved');
           return http.Response(
-            status == 200
+            responseStatus == 200
                 ? jsonEncode({'id': 'parent', 'role': 'parent', 'children': []})
                 : '{}',
-            status,
+            responseStatus,
           );
         }),
       );
@@ -73,18 +74,27 @@ void main() {
         expect(find.text('아직 연결된 자녀가 없어요.'), findsOneWidget);
       } else {
         expect(connection.supportId, isNull);
-        expect(find.text('내 정보에서 로그인'), findsOneWidget);
-        expect(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is Text &&
-                (widget.semanticsLabel?.startsWith('로그인하면 연결한 자녀') ?? false),
-          ),
-          findsOneWidget,
-        );
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
         expect(saved['token'], status == 401 ? isNull : 'saved');
         expect(saved['device'], 'ab' * 32);
+        if (status == 401) {
+          expect(find.text('내 정보에서 로그인'), findsOneWidget);
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Text &&
+                  (widget.semanticsLabel?.startsWith('로그인하면 연결한 자녀') ?? false),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.text('연결된 계정을 확인하지 못했어요'), findsOneWidget);
+          responseStatus = 200;
+          await tester.tap(find.text('다시 불러오기'));
+          await tester.pumpAndSettle();
+          expect(connection.supportId, 'parent');
+          expect(find.text('아직 연결된 자녀가 없어요.'), findsOneWidget);
+        }
       }
     });
   }

@@ -8,6 +8,8 @@ import '../../platform/activity_collector.dart';
 import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
 import '../parent_home/design.dart';
+import '../parent_home/recovery_notice.dart';
+import '../parent_home/request_failure.dart';
 
 enum _ChildStage {
   restoring('기기 상태를 확인하고 있어요', '가족 연결과 공유 설정을 불러오는 중이에요.', Icons.sync_rounded),
@@ -96,11 +98,12 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   bool joined = false;
   bool familyLoaded = false;
   bool restoring = true;
-  String? error;
+  Object? error;
   Map<String, dynamic> capabilities = {};
   bool sending = false;
   int uploadGeneration = 0;
   ({String message, bool confirmed})? _uploadResult;
+  IcareRequestFailure? _uploadFailure;
   String? revocationKey;
   bool withdrawalPending = false;
   ({bool enabled, int pendingBatches})? _collectionStatus;
@@ -168,13 +171,21 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     setState(() => _collectionStatus = snapshot);
   }
 
-  Future<void> _restore() async {
+  Future<void> _restore({bool retry = false}) async {
+    if (retry) {
+      if (restoring) return;
+      setState(() => restoring = true);
+    }
     try {
       await _refreshCapabilities();
-      await widget.connection.restore();
+      if (retry) {
+        await widget.connection.retryRestore();
+      } else {
+        await widget.connection.restore();
+      }
       if (widget.connection.supportId != null) await _loadFamily();
     } catch (e) {
-      if (mounted) error = e.toString();
+      if (mounted) error = e;
     } finally {
       if (mounted) {
         setState(() => restoring = false);
@@ -201,7 +212,11 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       begin: begin,
     );
     if (response == 'UNSUPPORTED') {
-      if (begin) throw const FormatException('기기의 수집 동의 설정을 확인할 수 없어요.');
+      if (begin) {
+        const message = '기기의 수집 동의 설정을 확인할 수 없어요.';
+        if (androidRecoveryEnabled) throw const IcareRequestFailure(message);
+        throw const FormatException(message);
+      }
       return;
     }
     withdrawalPending = response != 'ACKNOWLEDGED' && response != 'NO_PENDING';
@@ -216,6 +231,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     uploadGeneration++;
     sending = false;
     _uploadResult = null;
+    _uploadFailure = null;
     _lastManualSend = null;
     if (bridge.isAndroid && !enabled) {
       await _sendWithdrawal(begin: true);
@@ -268,6 +284,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     setState(() {
       sending = true;
       _uploadResult = null;
+      _uploadFailure = null;
     });
     try {
       final me = await widget.connection.profile();
@@ -328,7 +345,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       }
     } on PlatformException catch (e) {
       if (current()) {
-        _setUploadResult(switch (e.code) {
+        final message = switch (e.code) {
           'CLOCK_MISMATCH' => '\uAE30\uAE30 \uC2DC\uAC04\uACFC \uB0A0\uC9DC\uB97C \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.',
           'PERMISSION_REQUIRED' ||
           'PERMISSION_REVOKED' => '사용정보 접근을 허용한 뒤 다시 시도하세요.',
@@ -340,14 +357,30 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
             '서버가 일부 이용 기록을 받지 못했어요. 기기 시간과 날짜를 확인한 뒤 다시 시도하세요.',
           'UPLOAD_CANCELLED' => '전송이 중단되었어요.',
           _ => '이용 기록을 보내지 못했어요. 다시 시도하세요.',
-        });
+        };
+        if (androidRecoveryEnabled) {
+          _uploadFailure = IcareRequestFailure(
+            message,
+            kind: e.code == 'UPLOAD_FAILED'
+                ? RecoveryKind.unexpected
+                : RecoveryKind.informational,
+          );
+        } else {
+          _setUploadResult(message);
+        }
         if (e.code == 'WITHDRAWAL_PENDING') withdrawalPending = true;
         if (e.code == 'PERMISSION_REQUIRED' || e.code == 'PERMISSION_REVOKED') {
           await _refreshCapabilities();
         }
       }
-    } catch (_) {
-      if (current()) _setUploadResult('이용 기록을 보내지 못했어요. 다시 시도하세요.');
+    } catch (failure) {
+      if (current()) {
+        if (androidRecoveryEnabled) {
+          _uploadFailure = IcareRequestFailure.from(failure);
+        } else {
+          _setUploadResult('이용 기록을 보내지 못했어요. 다시 시도하세요.');
+        }
+      }
     } finally {
       if (current()) {
         setState(() => sending = false);
@@ -356,16 +389,20 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     }
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
+  Future<void> _perform(
+    Future<void> Function() action, {
+    bool keepFailure = false,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
-      error = null;
+      if (!keepFailure) error = null;
     });
     try {
       await action();
+      if (androidRecoveryEnabled && mounted) error = null;
     } catch (e) {
-      if (mounted) error = e.toString();
+      if (mounted) error = e;
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -385,7 +422,10 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   }
 
   _ChildStage get _stage {
-    if (restoring) return _ChildStage.restoring;
+    if (restoring &&
+        (!androidRecoveryEnabled || widget.connection.restoreFailure == null)) {
+      return _ChildStage.restoring;
+    }
     if (widget.connection.supportId == null) return _ChildStage.signedOut;
     if (!familyLoaded) return _ChildStage.needsRetry;
     if (!joined) return _ChildStage.needsFamily;
@@ -402,11 +442,14 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         : _ChildStage.ready;
   }
 
-  Future<void> _signIn() => _perform(() async {
-    await widget.connection.signIn(accessCode.text.trim());
-    accessCode.clear();
-    await _loadFamily();
-  });
+  Future<void> _signIn() async {
+    if (restoring) return;
+    await _perform(() async {
+      await widget.connection.signIn(accessCode.text.trim());
+      accessCode.clear();
+      await _loadFamily();
+    });
+  }
 
   Future<void> _joinFamily() => _perform(() async {
     await widget.connection.joinFamily(
@@ -480,7 +523,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     ValueChanged<String>? onSubmitted,
   }) => TextField(
     controller: controller,
-    enabled: !busy,
+    enabled: !busy && !restoring,
     obscureText: obscure,
     maxLength: maxLength,
     textInputAction: inputAction,
@@ -504,7 +547,10 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: _actionButton(busy ? '접속 중…' : '접속', busy ? null : _signIn),
+        child: _actionButton(
+          busy ? '접속 중…' : '접속',
+          busy || restoring ? null : _signIn,
+        ),
       ),
     ],
   );
@@ -594,13 +640,36 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     ],
   );
 
+  Widget _overview(_ChildStage stage) {
+    if (androidRecoveryEnabled) {
+      if (widget.connection.restoreFailure case final failure?
+          when stage == _ChildStage.signedOut) {
+        return RecoveryNotice.forFailure(
+          failure,
+          title: '연결된 계정을 확인하지 못했어요',
+          onRetry: busy ? null : () => _restore(retry: true),
+        );
+      }
+      if (stage == _ChildStage.needsRetry) {
+        return RecoveryNotice.forFailure(
+          IcareRequestFailure.from(error ?? IcareRequestFailure.unexpected),
+          title: '가족 연결 상태를 확인하지 못했어요',
+          onRetry: () => _perform(_loadFamily, keepFailure: true),
+          retryLabel: '가족 상태 다시 확인',
+          retryingLabel: '가족 상태 확인 중…',
+        );
+      }
+    }
+    return _ChildOverview(stage: stage, action: _stageAction(stage));
+  }
+
   @override
   Widget build(BuildContext context) {
     final stage = _stage;
     final canGoBack = Navigator.canPop(context);
-    final action = _stageAction(stage);
+    final rawError = androidRecoveryEnabled ? null : error?.toString();
     final statusMessage =
-        error ?? (sending ? '기록 보내는 중…' : _uploadResult?.message);
+        rawError ?? (sending ? '기록 보내는 중…' : _uploadResult?.message);
     return Scaffold(
       backgroundColor: Palette.paper,
       appBar: canGoBack
@@ -626,14 +695,39 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
               ),
             ),
             const SizedBox(height: 16),
-            _ChildOverview(stage: stage, action: action),
+            _overview(stage),
             _ChildUploadFeedback(
               message: statusMessage,
-              pending: error == null && sending,
+              pending: rawError == null && sending,
               confirmed:
-                  error == null && !sending && _uploadResult?.confirmed == true,
-              failure: error != null,
+                  rawError == null &&
+                  !sending &&
+                  _uploadResult?.confirmed == true,
+              failure: rawError != null,
             ),
+            if (_uploadFailure case final failure?
+                when !sending && !withdrawalPending)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: RecoveryNotice.forFailure(
+                  failure,
+                  title: '이용 기록을 보내지 못했어요',
+                ),
+              ),
+            if (error case final failure?
+                when androidRecoveryEnabled &&
+                    (widget.connection.supportId == null || familyLoaded))
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: RecoveryNotice.forFailure(
+                  IcareRequestFailure.from(failure),
+                  title: widget.connection.supportId == null
+                      ? '로그인하지 못했어요'
+                      : joined
+                      ? '요청을 처리하지 못했어요'
+                      : '가족을 연결하지 못했어요',
+                ),
+              ),
             if (stage != _ChildStage.restoring) ...[
               const SizedBox(height: 20),
               if (stage == _ChildStage.signedOut) ...[
