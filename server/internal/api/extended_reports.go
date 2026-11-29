@@ -260,7 +260,11 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 		if i == 3 {
 			break
 		}
-		recommendations = append(recommendations, map[string]any{"message": fmt.Sprintf("%s 이용 기록을 함께 살펴보고 어떤 활동이 재미있었는지 물어보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs})
+		recommendations = append(recommendations,
+			map[string]any{"kind": "conversation", "message": fmt.Sprintf("%s 이용 기록을 함께 살펴보고 어떤 점이 재미있는지 물어보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs},
+			map[string]any{"kind": "activity", "message": fmt.Sprintf("%s에 관해 궁금한 것을 그림이나 글로 함께 표현해 보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs},
+			map[string]any{"kind": "explore", "message": fmt.Sprintf("%s와 관련해 더 알아보고 싶은 주제를 함께 골라보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs},
+		)
 	}
-	writeJSON(w, 200, map[string]any{"recommendations": recommendations, "source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "days": detail.Days, "categories": detail.Categories, "weeklyBuckets": detail.WeeklyBuckets, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
+	writeJSON(w, 200, map[string]any{"recommendations": recommendations, "recommendationMode": "rule_based", "source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "days": detail.Days, "categories": detail.Categories, "weeklyBuckets": detail.WeeklyBuckets, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
 }
