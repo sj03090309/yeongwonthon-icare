@@ -94,7 +94,10 @@ Future<List<int>> _openGoal(
     ),
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.text('사용 목표'));
+  final entry = find.text('사용 목표');
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
+  await tester.tap(entry);
   await tester.pumpAndSettle();
   return writes;
 }

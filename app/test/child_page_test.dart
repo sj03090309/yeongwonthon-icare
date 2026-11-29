@@ -271,9 +271,13 @@ void main() {
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
+    await tester.ensureVisible(find.text('수집 동의 철회'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('수집 동의 철회'), findsOneWidget);
+    await tester.ensureVisible(find.text('수집 동의 철회'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('수집 동의 철회'));
     await tester.pumpAndSettle();
     expect(find.text('이용 기록 공유가 꺼졌어요'), findsOneWidget);
