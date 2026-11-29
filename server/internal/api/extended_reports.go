@@ -1,0 +1,172 @@
+package api
+
+import (
+	"net/http"
+	"sort"
+	"time"
+)
+
+type extendedTopic struct {
+	Keyword     string   `json:"keyword"`
+	Category    string   `json:"category"`
+	DurationMs  int64    `json:"durationMs"`
+	Days        int      `json:"days"`
+	EvidenceIDs []string `json:"evidenceIds"`
+}
+
+type periodObservation struct {
+	Total      int64
+	Days       map[string]bool
+	Complete   map[string]bool
+	Zone       string
+	Consistent bool
+	Topics     []extendedTopic
+}
+
+func observePeriod(rows []usageRow) periodObservation {
+	result := periodObservation{Days: map[string]bool{}, Complete: map[string]bool{}, Consistent: true, Topics: []extendedTopic{}}
+	topics := map[string]*extendedTopic{}
+	topicDays := map[string]map[string]bool{}
+	for _, row := range rows {
+		if _, exists := result.Days[row.LocalDate]; !exists {
+			result.Complete[row.LocalDate] = true
+		}
+		result.Days[row.LocalDate] = true
+		if !row.fullDay || row.Quality != "complete" || row.DurationMs == nil {
+			result.Complete[row.LocalDate] = false
+		}
+		if row.timeZone == "" {
+			result.Consistent = false
+		} else if result.Zone == "" {
+			result.Zone = row.timeZone
+		} else if result.Zone != row.timeZone {
+			result.Consistent = false
+		}
+		if row.DurationMs == nil {
+			continue
+		}
+		result.Total += *row.DurationMs
+		if *row.DurationMs == 0 {
+			continue
+		}
+		keyword, category := publicTopic(row)
+		key := category + "\x00" + keyword
+		if topics[key] == nil {
+			topics[key] = &extendedTopic{Keyword: keyword, Category: category, EvidenceIDs: []string{}}
+			topicDays[key] = map[string]bool{}
+		}
+		topics[key].DurationMs += *row.DurationMs
+		topicDays[key][row.LocalDate] = true
+		if row.ID != "" {
+			topics[key].EvidenceIDs = append(topics[key].EvidenceIDs, row.ID)
+		}
+	}
+	for key, topic := range topics {
+		topic.Days = len(topicDays[key])
+		sort.Strings(topic.EvidenceIDs)
+		result.Topics = append(result.Topics, *topic)
+	}
+	sort.Slice(result.Topics, func(i, j int) bool {
+		if result.Topics[i].DurationMs == result.Topics[j].DurationMs {
+			return result.Topics[i].Keyword < result.Topics[j].Keyword
+		}
+		return result.Topics[i].DurationMs > result.Topics[j].DurationMs
+	})
+	return result
+}
+
+func (o periodObservation) fullyObserved(days int) bool {
+	if len(o.Days) != days || !o.Consistent || o.Zone == "" {
+		return false
+	}
+	for day := range o.Days {
+		if !o.Complete[day] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.role(w, r, "parent")
+	if !ok {
+		return
+	}
+	source, period := r.URL.Query().Get("source"), r.URL.Query().Get("period")
+	end, err := time.Parse("2006-01-02", r.URL.Query().Get("end"))
+	days := 0
+	switch period {
+	case "weekly":
+		days = 7
+	case "monthly":
+		days = 30
+	}
+	if err != nil || days == 0 || !validSource(source) {
+		writeError(w, 422, "INVALID_RANGE")
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	defer tx.Rollback()
+	if !reportSessionOK(w, r, tx, u.ID) {
+		return
+	}
+	sub, err := readSubscription(r.Context(), tx, u.ID)
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	if (period == "weekly" && !sub.Entitlements.WeeklyReport) || (period == "monthly" && !sub.Entitlements.MonthlyReport) {
+		writeError(w, 403, "FORBIDDEN")
+		return
+	}
+	child := r.PathValue("childID")
+	allowed, err := parentOf(r.Context(), tx, u.ID, child)
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	if !allowed {
+		writeError(w, 403, "FORBIDDEN")
+		return
+	}
+	allowed, err = consentOK(r.Context(), tx, child, "")
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	if !allowed {
+		writeError(w, 403, "CONSENT_REQUIRED")
+		return
+	}
+	from := end.AddDate(0, 0, 1-days)
+	previousFrom := from.AddDate(0, 0, -days)
+	previousEnd := from.AddDate(0, 0, -1)
+	date := func(t time.Time) string { return t.Format("2006-01-02") }
+	currentRows, err := loadRows(tx, r, child, source, date(from), date(end))
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	previousRows, err := loadRows(tx, r, child, source, date(previousFrom), date(previousEnd))
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR")
+		return
+	}
+	current, previous := observePeriod(currentRows), observePeriod(previousRows)
+	var comparison any
+	if current.fullyObserved(days) && previous.fullyObserved(days) && current.Zone == previous.Zone {
+		comparison = map[string]any{"previousFrom": date(previousFrom), "previousTo": date(previousEnd), "previousDurationMs": previous.Total, "durationDifferenceMs": current.Total - previous.Total}
+	}
+	quality := "partial"
+	if current.fullyObserved(days) {
+		quality = "complete"
+	}
+	if len(current.Days) == 0 {
+		quality = "unavailable"
+	}
+	writeJSON(w, 200, map[string]any{"source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
+}
