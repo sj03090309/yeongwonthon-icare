@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'features/auth/auth_page.dart';
 import 'features/parent_home/design.dart';
@@ -58,6 +59,12 @@ Future<void> main() => runIcareApp(const IcareApp());
 Future<void> runIcareApp(IcareApp app) async {
   WidgetsFlutterBinding.ensureInitialized();
   await glass.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
+  if (app._usesAndroidAuth) {
+    await Supabase.initialize(
+      url: 'https://huwyumreafiiovbhzjhs.supabase.co',
+      publishableKey: 'sb_publishable_3jj8pvjMySYEqW2BiE6Tpg_478Sl7XH',
+    );
+  }
   runApp(app);
 }
 
@@ -72,13 +79,14 @@ class IcareApp extends StatelessWidget {
   final bool designPreview;
   final bool parentHomeEntry;
 
+  bool get _usesAndroidAuth =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      !designPreview &&
+      !parentHomeEntry;
+
   @override
   Widget build(BuildContext context) {
-    final showAndroidAuth =
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        !designPreview &&
-        !parentHomeEntry;
     final colors = ColorScheme.fromSeed(seedColor: Palette.brand).copyWith(
       primary: Palette.brand,
       onPrimary: Palette.white,
@@ -117,7 +125,7 @@ class IcareApp extends StatelessWidget {
           ),
         ),
       ),
-      home: showAndroidAuth
+      home: _usesAndroidAuth
           ? const AuthPage()
           : ParentHome(designPreview: designPreview),
     );
