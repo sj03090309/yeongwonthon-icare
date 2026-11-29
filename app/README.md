@@ -77,7 +77,7 @@ Android 또는 iOS 부모 앱의 ‘내 정보’에서 보호자 세션을 열�
 
 ## 검증
 
-`app` 폴더에서 `flutter analyze`와 `flutter test`를 실행한다. PR CI는 Android APK와 iOS 시뮬레이터 앱을 모두 빌드하고 iPhone 시뮬레이터에서 아래 통합 테스트를 실행한다. 이 테스트는 기기 안의 로컬 테스트 서버를 사용하며, 보호자 로그인·가족 코드 발급·분석·커뮤니티 상세·가상 플랜 변경·세션 복원을 확인한다.
+`app` 폴더에서 `flutter analyze`와 `flutter test`를 실행한다. PR CI는 Android APK 빌드와 Android 단위 테스트를 실행한다. iOS 시뮬레이터 CI는 현재 비활성화되어 있다. 아래 통합 테스트는 지원되는 기기에서 수동으로 실행할 수 있으며, 기기 안의 로컬 테스트 서버를 사용해 보호자 로그인·가족 코드 발급·분석·커뮤니티 상세·가상 플랜 변경·세션 복원을 확인한다. 실제 Android 사용량 수집과 서버 전송은 이 테스트의 검증 범위에 포함되지 않는다.
 
 ```sh
 flutter test -d <기기-ID> integration_test/parent_flow_test.dart \
