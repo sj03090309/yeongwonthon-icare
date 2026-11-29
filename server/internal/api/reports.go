@@ -103,6 +103,9 @@ func buildReportForDay(rows, history []usageRow, source string, end time.Time, h
 		}
 		topic, category := reportTopic(row)
 		key := topic
+		if row.AppName != "" {
+			key = "app:" + row.AppKey
+		}
 		g := groups[key]
 		if g == nil {
 			g = &group{key: topic, category: category, days: map[string]bool{}, specific: topic != category}

@@ -36,3 +36,15 @@ func TestObservedAppMetadataFlowsToParentWithoutModelExposure(t *testing.T) {
 		t.Fatalf("model leaked app: %s", data)
 	}
 }
+
+func TestSameNamedAppsRemainDistinctInReports(t *testing.T) {
+	ms := int64(1000)
+	rows := []usageRow{
+		{ID: "a", AppKey: "app-a", AppName: "같은 이름", Category: "game", DurationMs: &ms, LocalDate: "2026-11-28"},
+		{ID: "b", AppKey: "app-b", AppName: "같은 이름", Category: "game", DurationMs: &ms, LocalDate: "2026-11-28"},
+	}
+	result := buildReport(rows, nil, "live", sampleBatchEnd)
+	if len(result.Interests) != 2 {
+		t.Fatalf("apps merged: %+v", result.Interests)
+	}
+}

@@ -51,6 +51,9 @@ func observePeriod(rows []usageRow) periodObservation {
 		}
 		keyword, category := reportTopic(row)
 		key := category + "\x00" + keyword
+		if row.AppName != "" {
+			key = "app:" + row.AppKey
+		}
 		if topics[key] == nil {
 			topics[key] = &extendedTopic{Keyword: keyword, Category: category, EvidenceIDs: []string{}}
 			topicDays[key] = map[string]bool{}
