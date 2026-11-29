@@ -221,24 +221,7 @@ class _ParentHomeState extends State<ParentHome>
       if (index == 3) {
         return ParentAccount(
           connection: connection,
-          openChild: () {
-            final child = CommunityConnection(
-              apiBase,
-              role: 'child',
-              sessionStore:
-                  !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                  ? SecureSessionStore('$apiBase#child')
-                  : null,
-            );
-            Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => ChildConnectionPage(
-                  connection: child,
-                  disposeConnection: true,
-                ),
-              ),
-            );
-          },
+          openChild: () => ChildConnectionPage.open(context, apiBase: apiBase),
         );
       }
     }

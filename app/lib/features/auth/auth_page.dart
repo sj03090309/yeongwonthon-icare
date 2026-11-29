@@ -23,9 +23,10 @@ enum _Screen {
 }
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key, this.onLogin});
+  const AuthPage({super.key, this.onLogin, this.onOpenChild});
 
   final Future<String?> Function(String email, String password)? onLogin;
+  final VoidCallback? onOpenChild;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -361,7 +362,9 @@ class _AuthPageState extends State<AuthPage> {
             _link('회원가입', _submittingLogin ? null : () => _show(_Screen.email)),
             _link(
               '자녀 기기 연결',
-              _submittingLogin ? null : () => _show(_Screen.child),
+              _submittingLogin
+                  ? null
+                  : widget.onOpenChild ?? () => _show(_Screen.child),
             ),
           ],
         ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../child/child_connection_page.dart';
 import '../parent_home/account_settings_page.dart';
 import '../parent_home/community_connection.dart';
 import '../parent_home/design.dart';
@@ -143,6 +144,17 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
     super.dispose();
   }
 
+  void _openChild() {
+    final apiBase = ParentHome.serviceApiBase;
+    if (apiBase.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('서비스 주소를 확인하고 다시 시도해 주세요.')));
+      return;
+    }
+    unawaited(ChildConnectionPage.open(context, apiBase: apiBase));
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = _user;
@@ -154,7 +166,9 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
         ),
       );
     }
-    if (user == null || role == null) return AuthPage(onLogin: _login);
+    if (user == null || role == null) {
+      return AuthPage(onLogin: _login, onOpenChild: _openChild);
+    }
 
     final isAdmin = role == _AccountRole.admin;
     return Scaffold(

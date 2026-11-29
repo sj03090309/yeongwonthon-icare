@@ -5,10 +5,29 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:icare_home/features/child/family_link_qr.dart';
 import 'package:icare_home/features/parent_home/community_connection.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('가족 연결 QR에는 앱의 연결 코드만 담을 수 있다', () {
+    const code =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    expect(decodeFamilyLinkQr(encodeFamilyLinkQr(code)), code);
+    expect(decodeFamilyLinkQr(encodeFamilyLinkQr('ABC123')), 'ABC123');
+    for (final invalid in [
+      null,
+      code,
+      'https://example.test/$code',
+      'icare:family:v2:$code',
+      encodeFamilyLinkQr(''),
+      encodeFamilyLinkQr('abc\n'),
+      encodeFamilyLinkQr('a' * 201),
+    ]) {
+      expect(decodeFamilyLinkQr(invalid), isNull);
+    }
+  });
+
   testWidgets(
     'parent can create a family and display an invite',
     (tester) async {
@@ -47,8 +66,11 @@ void main() {
       await tester.tap(find.text('자녀 연결 코드 발급'));
       await tester.pumpAndSettle();
       expect(find.text('ABC123'), findsOneWidget);
+      expect(find.byType(FamilyLinkQr), isIOS ? findsNothing : findsOneWidget);
       expect(
-        find.textContaining(isIOS ? '자녀의 Android 기기에서 이 코드를' : '자녀 기기에서 이 코드를'),
+        find.textContaining(
+          isIOS ? '자녀의 Android 기기에서 이 코드를' : '자녀 기기에서 QR을 스캔하거나',
+        ),
         findsOneWidget,
       );
       expect(calls, contains('POST /v1/families/family/invites'));
