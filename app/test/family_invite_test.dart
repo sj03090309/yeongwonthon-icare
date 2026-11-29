@@ -43,7 +43,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('자녀 기기 연결'), isIOS ? findsNothing : findsOneWidget);
+      expect(find.text('자녀 화면 열기'), isIOS ? findsNothing : findsOneWidget);
       await tester.tap(find.text('자녀 연결 코드 발급'));
       await tester.pumpAndSettle();
       expect(find.text('ABC123'), findsOneWidget);

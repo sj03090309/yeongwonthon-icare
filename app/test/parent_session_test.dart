@@ -78,7 +78,15 @@ void main() {
         expect(saved['token'], status == 401 ? isNull : 'saved');
         expect(saved['device'], 'ab' * 32);
         if (status == 401) {
-          expect(find.textContaining('로그인하면 연결한 자녀'), findsOneWidget);
+          expect(find.text('내 정보에서 로그인'), findsOneWidget);
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Text &&
+                  (widget.semanticsLabel?.startsWith('로그인하면 연결한 자녀') ?? false),
+            ),
+            findsOneWidget,
+          );
         } else {
           expect(find.text('연결된 계정을 확인하지 못했어요'), findsOneWidget);
           responseStatus = 200;

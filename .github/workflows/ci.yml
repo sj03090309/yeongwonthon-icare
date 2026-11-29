@@ -50,16 +50,20 @@ jobs:
       - run: flutter test --no-pub
       - run: dart run tool/test_validate_api_base.dart
       - run: flutter build apk --debug --no-pub
+      - name: Android unit tests
+        working-directory: app/android
+        run: ./gradlew :app:testDebugUnitTest
       - name: Reject release build without an API address
         run: |
-          if flutter build apk --release --no-pub > build-without-api.log 2>&1; then
+          if flutter build apk --release > build-without-api.log 2>&1; then
             cat build-without-api.log
             exit 1
           fi
           cat build-without-api.log
           grep -q 'Release/profile builds require a valid HTTPS ICARE_API_BASE_URL' build-without-api.log
+      # Let Flutter regenerate the plugin registrant for release mode.
       - name: Build release with an API address
-        run: flutter build apk --release --no-pub --dart-define=ICARE_API_BASE_URL=https://api.example.com
+        run: flutter build apk --release --dart-define=ICARE_API_BASE_URL=https://api.example.com
       - name: Reject profile build without an API address
         run: |
           if flutter build apk --profile --no-pub > build-profile-without-api.log 2>&1; then
@@ -68,9 +72,6 @@ jobs:
           fi
           cat build-profile-without-api.log
           grep -q 'Release/profile builds require a valid HTTPS ICARE_API_BASE_URL' build-profile-without-api.log
-      - name: Android unit tests
-        working-directory: app/android
-        run: ./gradlew :app:testDebugUnitTest
 
   ios:
     name: Flutter iOS Simulator
