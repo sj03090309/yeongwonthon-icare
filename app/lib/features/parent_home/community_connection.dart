@@ -987,11 +987,10 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
       return;
     }
     _searchFocus.unfocus();
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) =>
-            _CommunityComposePage(connection: connection, supportId: account),
-      ),
+    final created = await _CommunityComposePage.open(
+      context,
+      connection: connection,
+      supportId: account,
     );
     if (created != true ||
         !mounted ||
@@ -1281,14 +1280,11 @@ class _PostPageState extends State<_PostPage> {
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => _CommunityComposePage(
-          connection: widget.connection,
-          supportId: widget.supportId,
-          postPath: widget.path,
-        ),
-      ),
+    final created = await _CommunityComposePage.open(
+      context,
+      connection: widget.connection,
+      supportId: widget.supportId,
+      postPath: widget.path,
     );
     if (created != true || !mounted || !_activeAccount) return;
     _load.reset();
@@ -1403,6 +1399,50 @@ class _CommunityComposePage extends StatefulWidget {
   final String supportId;
   final String? postPath;
 
+  static Future<bool?> open(
+    BuildContext context, {
+    required CommunityConnection connection,
+    required String supportId,
+    String? postPath,
+  }) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Navigator.of(context).push<bool>(
+      PageRouteBuilder(
+        pageBuilder: (_, _, _) => _CommunityComposePage(
+          connection: connection,
+          supportId: supportId,
+          postPath: postPath,
+        ),
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 260),
+        reverseTransitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        transitionsBuilder: (_, animation, _, child) {
+          if (reduceMotion) return child;
+          final reveal = animation.drive(
+            CurveTween(curve: Curves.easeOutCubic),
+          );
+          return FadeTransition(
+            opacity: reveal,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(0, .035),
+                end: Offset.zero,
+              ).animate(reveal),
+              child: ScaleTransition(
+                scale: Tween(begin: .985, end: 1.0).animate(reveal),
+                alignment: Alignment.bottomCenter,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   State<_CommunityComposePage> createState() => _CommunityComposePageState();
 }
@@ -1484,6 +1524,7 @@ class _CommunityComposePageState extends State<_CommunityComposePage> {
     listenable: widget.connection,
     builder: (context, _) {
       final enabled = _active && !_submitting;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
       final titleTooLong = _title.text.trim().runes.length > _titleLimit;
       final bodyTooLong = _body.text.trim().runes.length > _bodyLimit;
       final message = _active
@@ -1544,12 +1585,33 @@ class _CommunityComposePageState extends State<_CommunityComposePage> {
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: enabled && _valid ? _submit : null,
-                  child: Text(
-                    _submitting
-                        ? '등록 중…'
-                        : _isPost
-                        ? '글 등록'
-                        : '댓글 등록',
+                  child: Semantics(
+                    liveRegion: _submitting,
+                    child: AnimatedSwitcher(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      child: _submitting
+                          ? Row(
+                              key: const ValueKey('submitting'),
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                if (!reduceMotion)
+                                  const SizedBox.square(
+                                    dimension: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                const Text('등록 중…'),
+                              ],
+                            )
+                          : Text(
+                              _isPost ? '글 등록' : '댓글 등록',
+                              key: const ValueKey('ready'),
+                            ),
+                    ),
                   ),
                 ),
               ],
