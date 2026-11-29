@@ -322,6 +322,38 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       openAnalysis: widget.openAnalysis,
                       onRetry: retryReading,
                     ),
+                  if (analysis) ...[
+                    const SizedBox(height: 18),
+                    IcareInsetGroup(
+                      children: [
+                        IcareInsetAction(
+                          icon: Icons.flag_outlined,
+                          title: '사용 목표',
+                          subtitle: '하루 사용시간을 정하고 함께 확인해요.',
+                          onTap: () => showModalBottomSheet<void>(
+                            context: context,
+                            useSafeArea: true,
+                            showDragHandle: true,
+                            isScrollControlled: true,
+                            backgroundColor: Palette.white,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(28),
+                              ),
+                            ),
+                            sheetAnimationStyle:
+                                MediaQuery.disableAnimationsOf(context)
+                                ? AnimationStyle.noAnimation
+                                : null,
+                            builder: (_) => _GoalDialog(
+                              connection: widget.connection,
+                              childId: result.child!,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (analysis)
                     Wrap(
                       spacing: 8,
@@ -355,39 +387,6 @@ class _FamilyInsightsState extends State<FamilyInsights>
                           ),
                       ],
                     ),
-                  if (analysis) ...[
-                    const SizedBox(height: 18),
-                    IcareInsetGroup(
-                      children: [
-                        IcareInsetAction(
-                          icon: Icons.flag_outlined,
-                          title: '사용 목표',
-                          subtitle: '하루 사용시간을 정하고 함께 확인해요.',
-                          onTap: () => showModalBottomSheet<void>(
-                            context: context,
-                            useSafeArea: true,
-                            showDragHandle: true,
-                            isScrollControlled: true,
-                            backgroundColor: Palette.white,
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(28),
-                              ),
-                            ),
-                            sheetAnimationStyle:
-                                MediaQuery.disableAnimationsOf(context)
-                                ? AnimationStyle.noAnimation
-                                : null,
-                            builder: (_) => _GoalDialog(
-                              connection: widget.connection,
-                              childId: result.child!,
-                            ),
-
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ],
               );
             },
