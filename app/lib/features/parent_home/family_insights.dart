@@ -178,6 +178,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final analysis = widget.analysis;
     return ListView(
       key: PageStorageKey(analysis ? 'family-analysis' : 'family-home'),
@@ -293,7 +294,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       style: lettering(
                         15,
                         weight: FontWeight.w600,
-                        color: Palette.muted,
+                        color: colors.muted,
                       ),
                     ),
                   const SizedBox(height: 18),
@@ -335,7 +336,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
                             useSafeArea: true,
                             showDragHandle: true,
                             isScrollControlled: true,
-                            backgroundColor: Palette.white,
+                            backgroundColor: colors.white,
                             shape: const RoundedRectangleBorder(
                               borderRadius: BorderRadius.vertical(
                                 top: Radius.circular(28),
@@ -491,7 +492,7 @@ class _GoalDialogState extends State<_GoalDialog> {
           const SizedBox(height: 6),
           Text(
             '기기 사용을 자동으로 제한하지 않아요.',
-            style: lettering(15, color: Palette.muted),
+            style: lettering(15, color: Palette.of(context).muted),
           ),
           const SizedBox(height: 18),
           if (loaded) ...[
@@ -515,7 +516,7 @@ class _GoalDialogState extends State<_GoalDialog> {
                 null => '시간 고르는 중',
               },
               textAlign: TextAlign.center,
-              style: lettering(14, color: Palette.muted),
+              style: lettering(14, color: Palette.of(context).muted),
             ),
           ] else if (busy && failure == null)
             const Center(child: CircularProgressIndicator()),
@@ -581,7 +582,10 @@ class _InsightsNotice extends StatelessWidget {
             Text(title, style: lettering(18, weight: FontWeight.w700)),
             if (body case final message?) ...[
               const SizedBox(height: 5),
-              KoreanText(message, style: lettering(15, color: Palette.muted)),
+              KoreanText(
+                message,
+                style: lettering(15, color: Palette.of(context).muted),
+              ),
             ],
           ],
         ),
@@ -617,6 +621,7 @@ class _Report extends StatelessWidget {
   };
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final status = data['status'] as String?;
     final generated = DateTime.tryParse(data['generatedAt'] as String? ?? '')
         ?.toLocal();
@@ -703,7 +708,7 @@ class _Report extends StatelessWidget {
                   children: [
                     KoreanText(
                       interests[index]['description'] as String,
-                      style: lettering(15, color: Palette.muted),
+                      style: lettering(15, color: colors.muted),
                     ),
                   ],
                 ),
@@ -753,7 +758,7 @@ class _Report extends StatelessWidget {
                             padding: const EdgeInsets.only(bottom: 5),
                             child: KoreanText(
                               note,
-                              style: lettering(14, color: Palette.muted),
+                              style: lettering(14, color: colors.muted),
                             ),
                           ),
                       ],
@@ -775,6 +780,7 @@ class _Usage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final first = _calendarDate(DateTime.parse(from));
     final last = _calendarDate(DateTime.parse(to));
     final byDay = <DateTime, List<({String name, int? durationMs})>>{};
@@ -817,7 +823,7 @@ class _Usage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Material(
-          color: Palette.white,
+          color: colors.white,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -845,7 +851,7 @@ class _Usage extends StatelessWidget {
                   if (days.isEmpty)
                     Text(
                       '이 기간에 수신한 이용 기록이 없어요.',
-                      style: lettering(16, color: Palette.muted),
+                      style: lettering(16, color: colors.muted),
                     )
                   else ...[
                     Text(
@@ -859,20 +865,20 @@ class _Usage extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '기록 ${days.length}일 · ${first.month}월 ${first.day}일–${last.month}월 ${last.day}일',
-                      style: lettering(13, color: Palette.muted),
+                      style: lettering(13, color: colors.muted),
                     ),
                     const SizedBox(height: 14),
                     _WeekUsageBars(first: first, last: last, totals: totals),
                   ],
                   const SizedBox(height: 12),
-                  const Divider(height: 1, color: Palette.line),
+                  Divider(height: 1, color: colors.line),
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.calendar_today_outlined,
                         size: 16,
-                        color: Palette.forest,
+                        color: colors.forest,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -881,14 +887,14 @@ class _Usage extends StatelessWidget {
                           style: lettering(
                             14,
                             weight: FontWeight.w600,
-                            color: Palette.forest,
+                            color: colors.forest,
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
                         size: 20,
-                        color: Palette.muted,
+                        color: colors.muted,
                       ),
                     ],
                   ),
@@ -920,6 +926,7 @@ class _WeekUsageSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final longest = days.entries.reduce((a, b) {
       final byDuration = a.value.compareTo(b.value);
       return byDuration > 0 || (byDuration == 0 && a.key.isAfter(b.key))
@@ -944,6 +951,7 @@ class _WeekUsageSummary extends StatelessWidget {
           IcareInsetGroup(
             children: [
               _summaryRow(
+                colors.muted,
                 '기록일 평균',
                 formatUsageDuration(displayedAverage),
                 note: recordedDays == days.length
@@ -951,6 +959,7 @@ class _WeekUsageSummary extends StatelessWidget {
                     : '시간이 확인된 ${days.length}일 기준',
               ),
               _summaryRow(
+                colors.muted,
                 '가장 길게 이용한 날',
                 '${longest.key.month}월 ${longest.key.day}일',
                 detail: longest.value == total
@@ -965,6 +974,7 @@ class _WeekUsageSummary extends StatelessWidget {
   }
 
   Widget _summaryRow(
+    Color muted,
     String label,
     String value, {
     String? note,
@@ -982,7 +992,7 @@ class _WeekUsageSummary extends StatelessWidget {
               Text(label, style: lettering(15, weight: FontWeight.w600)),
               if (note != null) ...[
                 const SizedBox(height: 2),
-                Text(note, style: lettering(13, color: Palette.muted)),
+                Text(note, style: lettering(13, color: muted)),
               ],
             ],
           ),
@@ -1002,7 +1012,7 @@ class _WeekUsageSummary extends StatelessWidget {
                 Text(
                   detail,
                   textAlign: TextAlign.end,
-                  style: lettering(13, color: Palette.muted),
+                  style: lettering(13, color: muted),
                 ),
             ],
           ),
@@ -1024,6 +1034,7 @@ class _WeekUsageBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final peak = totals.values.nonNulls.fold(
       0,
       (peak, value) => value > peak ? value : peak,
@@ -1055,10 +1066,10 @@ class _WeekUsageBars extends StatelessWidget {
                         width: 15,
                         decoration: BoxDecoration(
                           color: totals[date] != null
-                              ? Palette.brand
+                              ? colors.brand
                               : totals.containsKey(date)
-                              ? Palette.muted
-                              : Palette.line,
+                              ? colors.muted
+                              : colors.line,
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
@@ -1067,7 +1078,7 @@ class _WeekUsageBars extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     weekdays[date.weekday - 1],
-                    style: lettering(11, color: Palette.muted),
+                    style: lettering(11, color: colors.muted),
                   ),
                 ],
               ),

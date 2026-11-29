@@ -13,6 +13,7 @@ import '../../platform/collection_bridge.dart';
 import '../../platform/device_bridge.dart';
 import '../billing/billing_data.dart';
 import '../billing/billing_page.dart';
+import 'account_settings_page.dart';
 import 'community_post_page.dart';
 import 'design.dart';
 import 'recovery_notice.dart';
@@ -692,10 +693,10 @@ class _ParentAccountState extends State<ParentAccount> {
                 expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
                     ? AnimationStyle.noAnimation
                     : null,
-                leading: const Icon(
+                leading: Icon(
                   Icons.badge_outlined,
                   size: 21,
-                  color: Palette.brand,
+                  color: Palette.of(context).brand,
                 ),
                 title: Text(
                   '지원용 계정 ID',
@@ -722,6 +723,7 @@ class _ParentAccountState extends State<ParentAccount> {
             ],
           ),
         ],
+        const AccountSettingsEntry(),
       ],
     );
   }
@@ -844,7 +846,7 @@ class _CommunityStatus extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(message, style: lettering(15, color: Palette.muted)),
+          Text(message, style: lettering(15, color: Palette.of(context).muted)),
           if (action case final label?)
             TextButton(onPressed: onPressed, child: Text(label)),
         ],
@@ -964,7 +966,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
       decoration: InputDecoration(
         labelText: '제목, 작성자, 주제 검색',
         filled: true,
-        fillColor: Palette.white,
+        fillColor: Palette.of(context).white,
         prefixIcon: const Icon(Icons.search_rounded),
         suffixIcon: _search.text.isEmpty
             ? null
@@ -1002,7 +1004,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
           if (index > 0) {
             final post = shown[index - 1];
             return Material(
-              color: Palette.white,
+              color: Palette.of(context).white,
               clipBehavior: Clip.antiAlias,
               borderRadius: BorderRadius.vertical(
                 top: index == 1 ? const Radius.circular(16) : Radius.zero,
@@ -1014,11 +1016,11 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (index > 1)
-                    const Divider(
+                    Divider(
                       height: 1,
                       indent: 16,
                       endIndent: 16,
-                      color: Palette.line,
+                      color: Palette.of(context).line,
                     ),
                   CommunityListRow(
                     title: post['title'] as String,
@@ -1078,7 +1080,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                           : '게시글 ${shown.length}개',
                       style: lettering(
                         14,
-                        color: Palette.muted,
+                        color: Palette.of(context).muted,
                         weight: FontWeight.w600,
                       ),
                     ),
@@ -1266,7 +1268,7 @@ class _PostPageState extends State<_PostPage> {
               ),
               PopupMenuButton<VoidCallback>(
                 tooltip: '${index + 1}번째 댓글 더보기',
-                icon: const Icon(Icons.more_horiz, color: Palette.muted),
+                icon: Icon(Icons.more_horiz, color: Palette.of(context).muted),
                 onSelected: (action) => action(),
                 itemBuilder: (_) => [
                   PopupMenuItem(

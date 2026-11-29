@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'features/auth/android_auth_gate.dart';
 import 'features/auth/auth_page.dart';
 import 'features/parent_home/design.dart';
 import 'features/parent_home/parent_home.dart';
 import 'features/parent_home/session_store.dart';
+import 'features/settings/theme_preferences.dart';
 import 'platform/activity_batch.dart';
 import 'platform/activity_collector.dart';
 import 'platform/collection_bridge.dart';
@@ -45,75 +47,134 @@ Future<void> main() => runIcareApp(const IcareApp());
 Future<void> runIcareApp(IcareApp app) async {
   WidgetsFlutterBinding.ensureInitialized();
   await glass.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-  if (app._usesAndroidAuth) {
+  final themeMode = _isAndroid
+      ? await ThemePreferences.loadMode()
+      : ThemeMode.light;
+  var androidAuth = app.androidAuth;
+  if (app._usesAndroidAuth && androidAuth == null) {
     await Supabase.initialize(
       url: 'https://huwyumreafiiovbhzjhs.supabase.co',
       publishableKey: 'sb_publishable_3jj8pvjMySYEqW2BiE6Tpg_478Sl7XH',
     );
+    androidAuth = Supabase.instance.client.auth;
   }
-  runApp(app);
+  runApp(
+    IcareApp(
+      key: app.key,
+      designPreview: app.designPreview,
+      parentHomeEntry: app.parentHomeEntry,
+      androidAuth: androidAuth,
+      initialThemeMode: themeMode,
+    ),
+  );
 }
 
-class IcareApp extends StatelessWidget {
+bool get _isAndroid =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+class IcareApp extends StatefulWidget {
   const IcareApp({
     super.key,
     this.designPreview = const bool.fromEnvironment('ICARE_DESIGN_PREVIEW'),
     this.parentHomeEntry = const bool.fromEnvironment(
       'ICARE_PARENT_HOME_ENTRY',
     ),
+    this.androidAuth,
+    this.initialThemeMode = ThemeMode.system,
   });
   final bool designPreview;
   final bool parentHomeEntry;
+  final GoTrueClient? androidAuth;
+  final ThemeMode initialThemeMode;
 
-  bool get _usesAndroidAuth =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android &&
-      !designPreview &&
-      !parentHomeEntry;
+  bool get _usesAndroidAuth => _isAndroid && !designPreview && !parentHomeEntry;
+
+  @override
+  State<IcareApp> createState() => _IcareAppState();
+}
+
+class _IcareAppState extends State<IcareApp> {
+  late final ThemePreferences _themePreferences = ThemePreferences(
+    widget.initialThemeMode,
+  );
+
+  static final _lightTheme = _theme(Brightness.light, IcareColors.light);
+  static final _darkTheme = _theme(Brightness.dark, IcareColors.dark);
+
+  static ThemeData _theme(Brightness brightness, IcareColors palette) =>
+      ThemeData(
+        useMaterial3: true,
+        colorScheme:
+            ColorScheme.fromSeed(
+              seedColor: Palette.brand,
+              brightness: brightness,
+            ).copyWith(
+              primary: palette.brand,
+              onPrimary: palette.onBrand,
+              primaryContainer: palette.mint,
+              onPrimaryContainer: palette.ink,
+              surface: palette.paper,
+              surfaceContainer: palette.white,
+              onSurface: palette.ink,
+              onSurfaceVariant: palette.muted,
+              outline: palette.line,
+            ),
+        fontFamily: parentFontFamily,
+        scaffoldBackgroundColor: palette.paper,
+        splashFactory: InkRipple.splashFactory,
+      );
+
+  @override
+  void dispose() {
+    _themePreferences.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colors = ColorScheme.fromSeed(seedColor: Palette.brand).copyWith(
-      primary: Palette.brand,
-      onPrimary: Palette.white,
-      surface: Palette.paper,
-      onSurface: Palette.ink,
-      onSurfaceVariant: Palette.muted,
-      outline: Palette.line,
-    );
-    return MaterialApp(
-      title: '아이케어',
-      locale: const Locale('ko'),
-      supportedLocales: const [Locale('ko')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colors,
-        fontFamily: parentFontFamily,
-        scaffoldBackgroundColor: Palette.paper,
-        splashFactory: InkRipple.splashFactory,
+    if (!_isAndroid) return _materialApp(ThemeMode.light);
+    return ThemePreferencesScope(
+      preferences: _themePreferences,
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: _themePreferences,
+        builder: (_, mode, _) => _materialApp(mode),
       ),
-      builder: (context, child) => ColoredBox(
-        color: const Color(0xFFE1E9E3),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ScrollConfiguration(
-              behavior: const MaterialScrollBehavior().copyWith(
-                physics: MediaQuery.disableAnimationsOf(context)
-                    ? null
-                    : const BouncingScrollPhysics(),
-                overscroll: false,
-              ),
-              child: child!,
+    );
+  }
+
+  Widget _materialApp(ThemeMode mode) => MaterialApp(
+    title: '아이케어',
+    locale: const Locale('ko'),
+    supportedLocales: const [Locale('ko')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    debugShowCheckedModeBanner: false,
+    theme: _lightTheme,
+    darkTheme: _darkTheme,
+    themeMode: mode,
+    builder: (context, child) => ColoredBox(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF0E1611)
+          : const Color(0xFFE1E9E3),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: ScrollConfiguration(
+            behavior: const MaterialScrollBehavior().copyWith(
+              physics: MediaQuery.disableAnimationsOf(context)
+                  ? null
+                  : const BouncingScrollPhysics(),
+              overscroll: false,
             ),
+            child: child!,
           ),
         ),
       ),
-      home: _usesAndroidAuth
-          ? const AuthPage()
-          : ParentHome(designPreview: designPreview),
-    );
-  }
+    ),
+    home: !widget._usesAndroidAuth
+        ? ParentHome(designPreview: widget.designPreview)
+        : switch (widget.androidAuth) {
+            final auth? => AndroidAuthGate(auth: auth),
+            null => const AuthPage(),
+          },
+  );
 }

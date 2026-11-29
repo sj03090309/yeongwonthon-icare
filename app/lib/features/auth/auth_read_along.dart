@@ -99,6 +99,7 @@ class _AuthReadAlongState extends State<AuthReadAlong>
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final locale = Localizations.maybeLocaleOf(context);
@@ -145,7 +146,7 @@ class _AuthReadAlongState extends State<AuthReadAlong>
           painter: _ReadAlongHighlight(
             progress: _highlight,
             highlights: highlights,
-            color: Color.lerp(Palette.mint, Palette.paper, .3)!,
+            color: Color.lerp(colors.mint, colors.paper, .3)!,
           ),
           child: SizedBox(
             width: width,

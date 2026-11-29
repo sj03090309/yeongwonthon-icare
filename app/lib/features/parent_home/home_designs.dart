@@ -25,6 +25,7 @@ class _HomeBodyState extends State<HomeBody> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     return ListView(
       primary: false,
       padding: EdgeInsets.fromLTRB(
@@ -38,13 +39,13 @@ class _HomeBodyState extends State<HomeBody> {
         const SizedBox(height: 3),
         Text(
           '11월 28일  ·  $refreshedAt  ·  예시 데이터',
-          style: lettering(13, color: Palette.muted),
+          style: lettering(13, color: colors.muted),
         ),
         const SizedBox(height: 16),
         Text('요즘 관심사', style: lettering(18, weight: FontWeight.w700)),
         const SizedBox(height: 8),
         Material(
-          color: Palette.white,
+          color: colors.white,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -55,12 +56,12 @@ class _HomeBodyState extends State<HomeBody> {
                 controller: _game,
                 onTopic: widget.onTopic,
               ),
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 1,
                 indent: 44,
                 endIndent: 14,
-                color: Palette.line,
+                color: colors.line,
               ),
               _InterestRow(
                 key: const PageStorageKey(Topic.video),
@@ -85,7 +86,7 @@ class ConversationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Palette.conversationPaper,
+      color: Palette.of(context).conversationPaper,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Padding(
@@ -100,7 +101,7 @@ class ConversationCard extends StatelessWidget {
               style: lettering(
                 13,
                 weight: FontWeight.w600,
-                color: Palette.conversationInk,
+                color: Palette.of(context).conversationInk,
               ),
             ),
           ),
@@ -113,7 +114,7 @@ class ConversationCard extends StatelessWidget {
               question,
               style: lettering(
                 21,
-                color: Palette.conversationInk,
+                color: Palette.of(context).conversationInk,
                 weight: FontWeight.w700,
                 height: 1.36,
               ),
@@ -139,6 +140,7 @@ class _InterestRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final featured = topic == Topic.game;
     return Expansible(
       controller: controller,
@@ -165,7 +167,7 @@ class _InterestRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(
                 children: [
-                  Icon(topic.icon, size: 20, color: Palette.brand),
+                  Icon(topic.icon, size: 20, color: colors.brand),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -183,7 +185,7 @@ class _InterestRow extends StatelessWidget {
                         if (featured)
                           Text(
                             '이틀 연속 이용',
-                            style: lettering(13, color: Palette.muted),
+                            style: lettering(13, color: colors.muted),
                           ),
                       ],
                     ),
@@ -192,16 +194,16 @@ class _InterestRow extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       '${topic.today}분',
-                      style: lettering(14, color: Palette.muted),
+                      style: lettering(14, color: colors.muted),
                     ),
                   ],
                   const SizedBox(width: 6),
                   RotationTransition(
                     turns: animation.drive(Tween<double>(begin: 0, end: .5)),
-                    child: const Icon(
+                    child: Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 20,
-                      color: Palette.muted,
+                      color: colors.muted,
                     ),
                   ),
                 ],
@@ -222,15 +224,16 @@ class _InterestRow extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 3),
                   child: Text(
                     'YouTube 앱 이용 기록',
-                    style: lettering(13, color: Palette.muted),
+                    style: lettering(13, color: colors.muted),
                   ),
                 ),
               Wrap(
                 spacing: 14,
                 runSpacing: 4,
                 children: [
-                  if (featured) _dailyMinutes('어제', topic.yesterday),
-                  _dailyMinutes('오늘', topic.today),
+                  if (featured)
+                    _dailyMinutes('어제', topic.yesterday, colors.muted),
+                  _dailyMinutes('오늘', topic.today, colors.muted),
                 ],
               ),
               if (onTopic case final openTopic?)
@@ -238,7 +241,7 @@ class _InterestRow extends StatelessWidget {
                   onPressed: () => openTopic(topic),
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
-                    foregroundColor: Palette.forest,
+                    foregroundColor: colors.forest,
                   ),
                   child: const Text('대화와 활동 보기'),
                 ),
@@ -249,8 +252,8 @@ class _InterestRow extends StatelessWidget {
     );
   }
 
-  Widget _dailyMinutes(String day, int minutes) =>
-      Text('$day $minutes분', style: lettering(14, color: Palette.muted));
+  Widget _dailyMinutes(String day, int minutes, Color color) =>
+      Text('$day $minutes분', style: lettering(14, color: color));
 }
 
 class RecordsPanel extends StatelessWidget {
@@ -259,9 +262,10 @@ class RecordsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final game = Topic.game;
     return Material(
-      color: Palette.white,
+      color: colors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onOpen,
@@ -279,10 +283,10 @@ class RecordsPanel extends StatelessWidget {
                       style: lettering(16, weight: FontWeight.w700),
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
                     size: 20,
-                    color: Palette.muted,
+                    color: colors.muted,
                   ),
                 ],
               ),
@@ -293,7 +297,7 @@ class RecordsPanel extends StatelessWidget {
                 ),
                 style: lettering(26, weight: FontWeight.w800),
               ),
-              Text('마인크래프트 이용시간', style: lettering(13, color: Palette.muted)),
+              Text('마인크래프트 이용시간', style: lettering(13, color: colors.muted)),
               const SizedBox(height: 13),
               for (final (day, minutes) in [
                 ('어제', game.yesterday),
@@ -303,7 +307,7 @@ class RecordsPanel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
                     children: [
-                      Text(day, style: lettering(14, color: Palette.muted)),
+                      Text(day, style: lettering(14, color: colors.muted)),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Align(
@@ -313,7 +317,7 @@ class RecordsPanel extends StatelessWidget {
                             child: Container(
                               height: 5,
                               decoration: BoxDecoration(
-                                color: Palette.brand,
+                                color: colors.brand,
                                 borderRadius: BorderRadius.circular(3),
                               ),
                             ),

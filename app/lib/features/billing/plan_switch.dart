@@ -104,9 +104,9 @@ class _BillingPlanSwitchState extends State<BillingPlanSwitch>
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Palette.paper,
+      color: Palette.of(context).paper,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Palette.line),
+      border: Border.all(color: Palette.of(context).line),
     ),
     child: Padding(
       padding: const EdgeInsets.all(4),
@@ -127,12 +127,12 @@ class _BillingPlanSwitchState extends State<BillingPlanSwitch>
                   width: width,
                   top: 0,
                   bottom: 0,
-                  child: const DecoratedBox(
-                    key: ValueKey('plan-switch-thumb'),
+                  child: DecoratedBox(
+                    key: const ValueKey('plan-switch-thumb'),
                     decoration: BoxDecoration(
-                      color: Palette.white,
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                      boxShadow: [
+                      color: Palette.of(context).white,
+                      borderRadius: const BorderRadius.all(Radius.circular(12)),
+                      boxShadow: const [
                         BoxShadow(
                           color: Color(0x120F1720),
                           blurRadius: 5,
@@ -168,8 +168,8 @@ class _BillingPlanSwitchState extends State<BillingPlanSwitch>
                                       style: lettering(
                                         14,
                                         color: widget.selected == plan.id
-                                            ? Palette.forest
-                                            : Palette.muted,
+                                            ? Palette.of(context).forest
+                                            : Palette.of(context).muted,
                                         weight: FontWeight.w700,
                                       ),
                                     ),
@@ -291,7 +291,11 @@ class _BillingRollingPriceState extends State<BillingRollingPrice>
   @override
   Widget build(BuildContext context) {
     final style = lettering(38, weight: FontWeight.w800, height: 1);
-    final unit = lettering(19, color: Palette.muted, weight: FontWeight.w700);
+    final unit = lettering(
+      19,
+      color: Palette.of(context).muted,
+      weight: FontWeight.w700,
+    );
     final height = MediaQuery.textScalerOf(context).scale(44);
     final spriteWidth = height * .62;
     final length = _value.length;
@@ -374,7 +378,7 @@ class BillingRollingLine extends StatelessWidget {
     child: Text(
       label,
       key: ValueKey(label),
-      style: lettering(14, color: Palette.muted),
+      style: lettering(14, color: Palette.of(context).muted),
     ),
   );
 }
@@ -543,21 +547,21 @@ class _BillingPlanActionState extends State<BillingPlanAction>
                   minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(vertical: 9),
                   disabledBackgroundColor: widget.busy || widget.complete
-                      ? Palette.forest
+                      ? Palette.of(context).forest
                       : null,
                   disabledForegroundColor: widget.busy || widget.complete
-                      ? Palette.white
+                      ? Palette.of(context).onForest
                       : null,
                 ),
                 onPressed: widget.onPressed,
                 child: widget.busy
                     ? RotationTransition(
                         turns: AlwaysStoppedAnimation(_turns),
-                        child: const SizedBox.square(
+                        child: SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(
                             value: .75,
-                            color: Palette.white,
+                            color: Palette.of(context).onForest,
                             strokeWidth: 2,
                           ),
                         ),

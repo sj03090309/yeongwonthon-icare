@@ -61,12 +61,13 @@ class _RecoveryNoticeState extends State<RecoveryNotice> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Palette.white,
+        color: colors.white,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Palette.line),
+        border: Border.all(color: colors.line),
       ),
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -102,7 +103,7 @@ class _RecoveryNoticeState extends State<RecoveryNotice> {
                   const SizedBox(height: 5),
                   Text(
                     widget.message,
-                    style: lettering(14, color: Palette.muted),
+                    style: lettering(14, color: colors.muted),
                   ),
                 ],
               ),
@@ -122,10 +123,10 @@ class _RecoveryNoticeState extends State<RecoveryNotice> {
                       15,
                       weight: FontWeight.w700,
                     ).copyWith(fontFamily: parentFontFamily),
-                    backgroundColor: Palette.forest,
-                    foregroundColor: Palette.white,
-                    disabledBackgroundColor: Palette.mint,
-                    disabledForegroundColor: Palette.forest,
+                    backgroundColor: colors.forest,
+                    foregroundColor: colors.onForest,
+                    disabledBackgroundColor: colors.mint,
+                    disabledForegroundColor: colors.forest,
                   ),
                   onPressed: _retrying ? null : _retry,
                   child: Row(
@@ -139,12 +140,12 @@ class _RecoveryNoticeState extends State<RecoveryNotice> {
                                 ? Duration.zero
                                 : const Duration(milliseconds: 160),
                             child: _retrying && !reduceMotion
-                                ? const Center(
+                                ? Center(
                                     child: SizedBox.square(
                                       dimension: 16,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        color: Palette.forest,
+                                        color: colors.forest,
                                       ),
                                     ),
                                   )
@@ -178,26 +179,34 @@ class _RecoveryGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final warningBackground = isDark
+        ? colors.conversationPaper
+        : const Color(0xFFF6EAD4);
+    final warningForeground = isDark
+        ? colors.conversationInk
+        : const Color(0xFF704816);
     final (icon, background, foreground) = switch (kind) {
       RecoveryKind.connection => (
         Icons.wifi_off_rounded,
-        Palette.mint,
-        Palette.forest,
+        colors.mint,
+        colors.forest,
       ),
       RecoveryKind.timeout => (
         Icons.hourglass_bottom_rounded,
-        const Color(0xFFF6EAD4),
-        const Color(0xFF704816),
+        warningBackground,
+        warningForeground,
       ),
       RecoveryKind.unexpected => (
         Icons.error_outline_rounded,
-        const Color(0xFFF6EAD4),
-        const Color(0xFF704816),
+        warningBackground,
+        warningForeground,
       ),
       RecoveryKind.informational => (
         Icons.info_outline_rounded,
-        Palette.mint,
-        Palette.forest,
+        colors.mint,
+        colors.forest,
       ),
     };
     return SizedBox(
@@ -223,7 +232,7 @@ class _RecoveryGlyph extends StatelessWidget {
               decoration: BoxDecoration(
                 color: foreground,
                 shape: BoxShape.circle,
-                border: Border.all(color: Palette.white, width: 2),
+                border: Border.all(color: colors.white, width: 2),
               ),
               child: const SizedBox.square(dimension: 12),
             ),

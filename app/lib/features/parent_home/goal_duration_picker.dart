@@ -51,6 +51,7 @@ class _GoalDurationPickerState extends State<GoalDurationPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Palette.of(context);
     final itemExtent = math.max(
       48.0,
       MediaQuery.textScalerOf(context).scale(22) * 1.25 + 8,
@@ -58,7 +59,7 @@ class _GoalDurationPickerState extends State<GoalDurationPicker> {
     return Container(
       height: itemExtent * 4,
       decoration: BoxDecoration(
-        color: Palette.paper,
+        color: colors.paper,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Stack(
@@ -70,7 +71,7 @@ class _GoalDurationPickerState extends State<GoalDurationPicker> {
             child: Container(
               height: itemExtent,
               decoration: BoxDecoration(
-                color: Palette.mint,
+                color: colors.mint,
                 borderRadius: BorderRadius.circular(10),
               ),
             ),

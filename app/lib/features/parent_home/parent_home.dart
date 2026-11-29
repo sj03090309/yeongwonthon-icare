@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../child/child_connection_page.dart';
+import 'account_settings_page.dart';
 import 'session_store.dart';
 
 import 'design.dart';
@@ -121,7 +122,7 @@ class _ParentHomeState extends State<ParentHome>
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: Palette.white,
+      backgroundColor: Palette.of(context).white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -183,7 +184,11 @@ class _ParentHomeState extends State<ParentHome>
       children: [
         Text(
           title,
-          style: lettering(15, weight: FontWeight.w700, color: Palette.brand),
+          style: lettering(
+            15,
+            weight: FontWeight.w700,
+            color: Palette.of(context).brand,
+          ),
         ),
         const SizedBox(height: 4),
         Text(body, style: lettering(16)),
@@ -241,7 +246,7 @@ class _ParentHomeState extends State<ParentHome>
         const SizedBox(height: 4),
         Text(
           index == 1 ? '예시 데이터 · $refreshedAt' : '예시 데이터',
-          style: lettering(13, color: Palette.muted),
+          style: lettering(13, color: Palette.of(context).muted),
         ),
         const SizedBox(height: 18),
         if (index == 1) ...[
@@ -271,7 +276,7 @@ class _ParentHomeState extends State<ParentHome>
         if (index == 3) ...[
           detail('가족', '하린 · 부모 화면 예시'),
           detail('화면에 쓰인 기록', '화면에 표시한 이용시간과 관심사는 예시 데이터예요.'),
-          detail('글자 크기', '기기의 글자 크기 설정에 맞춰 본문이 커져요.'),
+          const AccountSettingsEntry(),
         ],
       ],
     );

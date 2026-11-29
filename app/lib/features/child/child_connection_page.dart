@@ -475,8 +475,8 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
           ? OutlinedButton(
               style: OutlinedButton.styleFrom(
                 minimumSize: minimumSize,
-                foregroundColor: Palette.forest,
-                side: const BorderSide(color: Palette.brand),
+                foregroundColor: Palette.of(context).forest,
+                side: BorderSide(color: Palette.of(context).brand),
               ),
               onPressed: onPressed,
               child: text,
@@ -574,7 +574,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         ),
         subtitle: Text(
           _sharingExplanation,
-          style: lettering(14, color: Palette.muted),
+          style: lettering(14, color: Palette.of(context).muted),
         ),
       ),
       Padding(
@@ -617,7 +617,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         padding: const EdgeInsets.all(16),
         child: Text(
           _sharingExplanation,
-          style: lettering(14, color: Palette.muted),
+          style: lettering(14, color: Palette.of(context).muted),
         ),
       ),
       if (joined && consent && !withdrawalPending) ...[
@@ -671,11 +671,11 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     final statusMessage =
         rawError ?? (sending ? '기록 보내는 중…' : _uploadResult?.message);
     return Scaffold(
-      backgroundColor: Palette.paper,
+      backgroundColor: Palette.of(context).paper,
       appBar: canGoBack
           ? AppBar(
-              backgroundColor: Palette.paper,
-              foregroundColor: Palette.ink,
+              backgroundColor: Palette.of(context).paper,
+              foregroundColor: Palette.of(context).ink,
               surfaceTintColor: Colors.transparent,
               scrolledUnderElevation: 0,
               toolbarHeight: 48,
@@ -766,23 +766,23 @@ class _ChildUploadFeedback extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final indicator = pending
         ? reduceMotion
-              ? const Icon(
+              ? Icon(
                   Icons.schedule_rounded,
                   size: 18,
-                  color: Palette.forest,
+                  color: Palette.of(context).forest,
                 )
-              : const SizedBox.square(
+              : SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Palette.forest,
+                    color: Palette.of(context).forest,
                   ),
                 )
         : confirmed
-        ? const Icon(
+        ? Icon(
             Icons.check_circle_rounded,
             size: 18,
-            color: Palette.forest,
+            color: Palette.of(context).forest,
           )
         : null;
     final feedback = Row(
@@ -800,8 +800,8 @@ class _ChildUploadFeedback extends StatelessWidget {
               color: failure
                   ? Theme.of(context).colorScheme.error
                   : confirmed
-                  ? Palette.forest
-                  : Palette.muted,
+                  ? Palette.of(context).forest
+                  : Palette.of(context).muted,
             ),
           ),
         ),
@@ -844,7 +844,9 @@ class _ChildOverview extends StatelessWidget {
     final warm = stage == _ChildStage.withdrawing;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: warm ? Palette.conversationPaper : Palette.mint,
+        color: warm
+            ? Palette.of(context).conversationPaper
+            : Palette.of(context).mint,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Padding(
@@ -875,7 +877,9 @@ class _ChildOverview extends StatelessWidget {
                     child: Icon(
                       stage.icon,
                       size: 24,
-                      color: warm ? Palette.conversationInk : Palette.forest,
+                      color: warm
+                          ? Palette.of(context).conversationInk
+                          : Palette.of(context).forest,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -897,7 +901,10 @@ class _ChildOverview extends StatelessWidget {
                         const SizedBox(height: 5),
                         Text(
                           stage.description,
-                          style: lettering(14, color: Palette.muted),
+                          style: lettering(
+                            14,
+                            color: Palette.of(context).muted,
+                          ),
                         ),
                       ],
                     ),
@@ -940,7 +947,7 @@ class _ChildSection extends StatelessWidget {
           ),
         ),
       Material(
-        color: Palette.white,
+        color: Palette.of(context).white,
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -951,7 +958,10 @@ class _ChildSection extends StatelessWidget {
       if (footer case final text?)
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
-          child: Text(text, style: lettering(13, color: Palette.muted)),
+          child: Text(
+            text,
+            style: lettering(13, color: Palette.of(context).muted),
+          ),
         ),
     ],
   );
@@ -961,12 +971,12 @@ class _ChildDivider extends StatelessWidget {
   const _ChildDivider();
 
   @override
-  Widget build(BuildContext context) => const Divider(
+  Widget build(BuildContext context) => Divider(
     height: 1,
     thickness: 1,
     indent: 16,
     endIndent: 16,
-    color: Palette.line,
+    color: Palette.of(context).line,
   );
 }
 
@@ -991,7 +1001,7 @@ class _ChildStatusRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: lettering(14, color: Palette.muted),
+              style: lettering(14, color: Palette.of(context).muted),
             ),
           ),
         ],

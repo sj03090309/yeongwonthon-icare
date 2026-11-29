@@ -23,7 +23,9 @@ enum _Screen {
 }
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key});
+  const AuthPage({super.key, this.onLogin});
+
+  final Future<String?> Function(String email, String password)? onLogin;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -36,6 +38,9 @@ class _AuthPageState extends State<AuthPage> {
   static const _surface = Color(0xFFFCFDFA);
   static const _fieldSurface = Color(0xFFF0F3EF);
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  IcareColors get _colors => Palette.of(context);
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
 
   final _scroll = ScrollController();
   final _loginEmail = TextEditingController();
@@ -54,6 +59,7 @@ class _AuthPageState extends State<AuthPage> {
   var _showNewPassword = false;
   var _editingLogin = false;
   var _childCodePreviewed = false;
+  var _submittingLogin = false;
 
   void _show(_Screen screen) {
     FocusScope.of(context).unfocus();
@@ -95,18 +101,37 @@ class _AuthPageState extends State<AuthPage> {
     if (_error != null) setState(() => _error = null);
   }
 
-  void _submitLogin() {
-    if (!_emailPattern.hasMatch(_loginEmail.text.trim())) {
+  Future<void> _submitLogin() async {
+    if (_submittingLogin) return;
+    final email = _loginEmail.text.trim();
+    final password = _loginPassword.text;
+    if (!_emailPattern.hasMatch(email)) {
       _fail('이메일 주소를 확인해 주세요.');
       return;
     }
-    if (_loginPassword.text.isEmpty) {
+    if (password.isEmpty) {
       _fail('비밀번호를 입력해 주세요.');
       return;
     }
-    _loginPassword.clear();
-    _showLoginPassword = false;
-    _show(_Screen.loginPreview);
+    final login = widget.onLogin;
+    if (login == null) {
+      _loginPassword.clear();
+      _showLoginPassword = false;
+      _show(_Screen.loginPreview);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _submittingLogin = true;
+      _error = null;
+    });
+    final error = await login(email, password);
+    if (!mounted) return;
+    if (error == null) _loginPassword.clear();
+    setState(() {
+      _submittingLogin = false;
+      _error = error;
+    });
   }
 
   void _requestCode() {
@@ -198,10 +223,10 @@ class _AuthPageState extends State<AuthPage> {
       labelText: label,
       hintText: hint,
       floatingLabelBehavior: FloatingLabelBehavior.always,
-      labelStyle: lettering(15, color: Palette.muted),
-      hintStyle: lettering(16, color: Palette.muted),
+      labelStyle: lettering(15, color: _colors.muted),
+      hintStyle: lettering(16, color: _colors.muted),
       filled: true,
-      fillColor: _fieldSurface,
+      fillColor: _dark ? _colors.white : _fieldSurface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -209,14 +234,14 @@ class _AuthPageState extends State<AuthPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Palette.brand, width: 1.25),
+        borderSide: BorderSide(color: _colors.brand, width: 1.25),
       ),
       suffixIcon: togglePassword == null
           ? null
           : IconButton(
               onPressed: togglePassword,
               tooltip: passwordVisible == true ? '비밀번호 숨기기' : '비밀번호 보기',
-              color: Palette.muted,
+              color: _colors.muted,
               icon: Icon(
                 passwordVisible == true
                     ? Icons.visibility_off_outlined
@@ -227,15 +252,15 @@ class _AuthPageState extends State<AuthPage> {
     ),
   );
 
-  Widget _primary(String label, VoidCallback action) => SizedBox(
+  Widget _primary(String label, VoidCallback? action) => SizedBox(
     width: double.infinity,
     child: FilledButton(
       onPressed: action,
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 54),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        backgroundColor: Palette.forest,
-        foregroundColor: Palette.white,
+        backgroundColor: _colors.forest,
+        foregroundColor: _colors.onForest,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
         textStyle: lettering(16, weight: FontWeight.w700),
       ),
@@ -243,12 +268,12 @@ class _AuthPageState extends State<AuthPage> {
     ),
   );
 
-  Widget _link(String label, VoidCallback action, {bool example = false}) =>
+  Widget _link(String label, VoidCallback? action, {bool example = false}) =>
       TextButton(
         onPressed: action,
         style: TextButton.styleFrom(
           minimumSize: const Size(0, 48),
-          foregroundColor: example ? Palette.muted : Palette.forest,
+          foregroundColor: example ? _colors.muted : _colors.forest,
           textStyle: lettering(example ? 13 : 15, weight: FontWeight.w600),
         ),
         child: Text(label, textAlign: TextAlign.center),
@@ -265,7 +290,7 @@ class _AuthPageState extends State<AuthPage> {
         ),
       ),
       const SizedBox(height: 10),
-      Text(detail, style: lettering(15, color: Palette.muted)),
+      Text(detail, style: lettering(15, color: _colors.muted)),
       const SizedBox(height: 26),
     ],
   );
@@ -276,7 +301,12 @@ class _AuthPageState extends State<AuthPage> {
       liveRegion: true,
       child: Text(
         message,
-        style: lettering(14, color: const Color(0xFF9A3638)),
+        style: lettering(
+          14,
+          color: _dark
+              ? Theme.of(context).colorScheme.error
+              : const Color(0xFF9A3638),
+        ),
       ),
     ),
   );
@@ -318,25 +348,32 @@ class _AuthPageState extends State<AuthPage> {
       ),
       if (_error case final message?) _message(message),
       const SizedBox(height: 18),
-      _primary('로그인', _submitLogin),
+      _primary(
+        _submittingLogin ? '로그인 중…' : '로그인',
+        _submittingLogin ? null : _submitLogin,
+      ),
       const SizedBox(height: 6),
       Center(
         child: Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,
           children: [
-            _link('회원가입', () => _show(_Screen.email)),
-            _link('자녀 기기 연결', () => _show(_Screen.child)),
+            _link('회원가입', _submittingLogin ? null : () => _show(_Screen.email)),
+            _link(
+              '자녀 기기 연결',
+              _submittingLogin ? null : () => _show(_Screen.child),
+            ),
           ],
         ),
       ),
-      Center(
-        child: _link('예시 계정 입력', () {
-          _loginEmail.text = _exampleEmail;
-          _loginPassword.text = _examplePassword;
-          _clearError();
-        }, example: true),
-      ),
+      if (widget.onLogin == null)
+        Center(
+          child: _link('예시 계정 입력', () {
+            _loginEmail.text = _exampleEmail;
+            _loginPassword.text = _examplePassword;
+            _clearError();
+          }, example: true),
+        ),
     ],
   );
 
@@ -435,7 +472,7 @@ class _AuthPageState extends State<AuthPage> {
               liveRegion: true,
               child: Text(
                 '가족 코드 입력 화면의 미리보기예요.',
-                style: lettering(14, color: Palette.muted),
+                style: lettering(14, color: _colors.muted),
               ),
             )
           : null,
@@ -489,7 +526,7 @@ class _AuthPageState extends State<AuthPage> {
         if (!didPop) _back();
       },
       child: Scaffold(
-        backgroundColor: _surface,
+        backgroundColor: _dark ? _colors.paper : _surface,
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
@@ -504,7 +541,7 @@ class _AuthPageState extends State<AuthPage> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: BackButton(
-                        color: Palette.forest,
+                        color: _colors.forest,
                         onPressed: _back,
                       ),
                     ),

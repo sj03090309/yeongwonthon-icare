@@ -3,7 +3,10 @@ import 'dart:ui' show SemanticsRole, Tristate;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icare_home/features/parent_home/community_post_page.dart';
+import 'package:icare_home/features/settings/theme_preferences.dart';
 import 'package:icare_home/main.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 Finder tabWithLabel(String label) => find.byWidgetPredicate(
   (widget) =>
@@ -18,6 +21,48 @@ Finder readingTextContaining(String text) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets('내 정보 설정에서 시스템 밝기를 따르고 직접 고른 화면 모드를 저장한다', (tester) async {
+    final previousStore = SharedPreferencesAsyncPlatform.instance;
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = previousStore);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await tester.pumpWidget(const IcareApp(designPreview: true));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.text('하린의 오늘'))).brightness,
+      Brightness.dark,
+    );
+    await tester.tapAt(tester.getCenter(tabWithLabel('내 정보')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+
+    final heading = find.text('화면 모드');
+    Brightness brightness() => Theme.of(tester.element(heading)).brightness;
+    expect(brightness(), Brightness.dark);
+    await tester.tap(find.text('라이트 모드'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
+    expect(await ThemePreferences.loadMode(), ThemeMode.light);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.tap(find.text('다크 모드'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+    expect(await ThemePreferences.loadMode(), ThemeMode.dark);
+
+    await tester.tap(find.text('시스템 설정'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
+    expect(await ThemePreferences.loadMode(), ThemeMode.system);
+  });
+
   testWidgets('유리 탭 바에서 누르거나 끌면 해당 탭 하나만 선택된다', (tester) async {
     tester.view.physicalSize = const Size(390, 724);
     tester.view.devicePixelRatio = 1;
