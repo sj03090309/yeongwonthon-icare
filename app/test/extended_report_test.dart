@@ -15,6 +15,23 @@ void main() {
     final requests = <Uri>[];
     var denied = false;
     var showTrend = false;
+    var plan = 'basic';
+    Map<String, Object?> subscription() => {
+      'planId': plan,
+      'monthlyPriceKrw': {'basic': 0, 'blue': 9900, 'gold': 19900}[plan],
+      'billingMode': 'simulated',
+      'status': 'active',
+      'availableBenefits': [
+        'weekly_report',
+        'monthly_report',
+        'multi_child_analysis',
+      ],
+      'entitlements': {
+        'weeklyReport': plan != 'basic',
+        'monthlyReport': plan == 'gold',
+        'multiChildAnalysis': plan == 'gold',
+      },
+    };
     final api = CommunityConnection(
       'http://localhost',
       client: MockClient((r) async {
@@ -40,11 +57,14 @@ void main() {
           case '/v1/me':
             body = {
               'id': 'parent',
+              'subscription': subscription(),
               'children': [
                 {'id': 'child', 'displayName': '하늘'},
                 {'id': 'child2', 'displayName': '바다'},
               ],
             };
+          case '/v1/me/subscription':
+            body = subscription();
           case '/v1/children/child/usage':
             body = {'source': 'live', 'usage': []};
           case '/v1/children/child/reports/extended':
@@ -165,6 +185,27 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, '주간 리포트 · BLUE 이상'),
+          )
+          .onPressed,
+      isNull,
+    );
+    plan = 'blue';
+    await api.billing!.refreshSubscription();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '주간 리포트'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '월간 리포트 · GOLD'))
+          .onPressed,
+      isNull,
+    );
+    plan = 'gold';
+    await api.billing!.refreshSubscription();
     await tester.pumpAndSettle();
     await tester.tap(find.text('주간 리포트'));
     await tester.pumpAndSettle();

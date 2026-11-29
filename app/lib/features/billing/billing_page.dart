@@ -257,12 +257,47 @@ class _BillingPageState extends State<BillingPage> {
         !data.canChange(plan.id)) {
       return;
     }
-    await data.change(plan.id);
+    await _completePlanChange(plan.id, () => data.change(plan.id));
+  }
+
+  Future<void> _completePlanChange(
+    BillingPlanId target,
+    Future<void> Function() submit,
+  ) async {
+    await submit();
     if (mounted &&
         _sameSession &&
-        data.subscription?.id == plan.id &&
+        data.subscription?.id == target &&
+        data.pendingTarget == null &&
         data.changeError == null) {
-      setState(() => _changedTo = plan.id);
+      setState(() => _changedTo = target);
+      final messenger = ScaffoldMessenger.of(context);
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline_rounded, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    target == BillingPlanId.basic
+                        ? 'BASIC 이용권으로 변경되었습니다.'
+                        : '${target.label} 플랜 가입이 완료되었습니다.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          snackBarAnimationStyle: MediaQuery.disableAnimationsOf(context)
+              ? AnimationStyle.noAnimation
+              : const AnimationStyle(
+                  duration: Duration(milliseconds: 230),
+                  reverseDuration: Duration(milliseconds: 160),
+                ),
+        );
     }
   }
 
@@ -347,7 +382,10 @@ class _BillingPageState extends State<BillingPage> {
                       TextButton(
                         onPressed: loading || data.changing
                             ? null
-                            : data.retryPending,
+                            : () => _completePlanChange(
+                                pending,
+                                data.retryPending,
+                              ),
                         child: const Text('변경 요청 다시 확인'),
                       ),
                   ],
@@ -460,43 +498,59 @@ class _PlanDetails extends StatelessWidget {
             '기본 대화·활동 추천, 학부모 커뮤니티',
             style: lettering(14, color: Palette.of(context).muted),
           ),
-          if (plan.benefits.isNotEmpty) ...[
-            Divider(height: 28, color: Palette.of(context).line),
-            Text(
-              '이 플랜에서 추가되는 혜택',
-              style: lettering(15, weight: FontWeight.w700),
-            ),
-          ],
-          for (final item in plan.benefits)
-            Padding(
-              padding: const EdgeInsets.only(top: 7),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(
-                      availableBenefits.contains(item)
-                          ? Icons.check_rounded
-                          : Icons.schedule_rounded,
-                      color: availableBenefits.contains(item)
-                          ? Palette.of(context).forest
-                          : Palette.of(context).muted,
-                      size: 17,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      availableBenefits.contains(item)
-                          ? item.label
-                          : '${item.label} · 제공 예정',
-                      style: lettering(14, color: Palette.of(context).muted),
-                    ),
+          AnimatedSize(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (plan.benefits.isNotEmpty) ...[
+                  Divider(height: 28, color: Palette.of(context).line),
+                  Text(
+                    '이 플랜에서 추가되는 혜택',
+                    style: lettering(15, weight: FontWeight.w700),
                   ),
                 ],
-              ),
+                for (final item in plan.benefits)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 7),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            availableBenefits.contains(item)
+                                ? Icons.check_rounded
+                                : Icons.schedule_rounded,
+                            color: availableBenefits.contains(item)
+                                ? Palette.of(context).forest
+                                : Palette.of(context).muted,
+                            size: 17,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            availableBenefits.contains(item)
+                                ? item.label
+                                : '${item.label} · 제공 예정',
+                            style: lettering(
+                              14,
+                              color: Palette.of(context).muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     ),

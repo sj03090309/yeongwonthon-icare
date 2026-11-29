@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../billing/billing_data.dart';
 import 'community_connection.dart';
 import 'design.dart';
 import 'extended_report.dart';
@@ -175,6 +176,63 @@ class _FamilyInsightsState extends State<FamilyInsights>
 
   String childLabel(String id) =>
       '자녀 · ${id.length <= 8 ? id : id.substring(0, 8)}';
+
+  Widget _reportActions(_Reading result) {
+    final child = result.child;
+    final billing = widget.connection.billing;
+    if (child == null || billing == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: billing,
+      builder: (context, _) {
+        final subscription = billing.subscription;
+        bool unlocked(BillingBenefit benefit) =>
+            subscription?.availableBenefits.contains(benefit) == true &&
+            subscription?.entitlements.contains(benefit) == true;
+
+        return Wrap(
+          spacing: 8,
+          children: [
+            for (final (period, label, benefit, tier) in const [
+              ('weekly', '주간 리포트', BillingBenefit.weeklyReport, 'BLUE 이상'),
+              ('monthly', '월간 리포트', BillingBenefit.monthlyReport, 'GOLD'),
+            ])
+              TextButton(
+                onPressed: unlocked(benefit)
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => ExtendedReportPage(
+                            connection: widget.connection,
+                            childId: child,
+                            period: period,
+                          ),
+                        ),
+                      )
+                    : null,
+                child: Text(unlocked(benefit) ? label : '$label · $tier'),
+              ),
+            if (result.children.length > 1)
+              TextButton(
+                onPressed: unlocked(BillingBenefit.multiChildAnalysis)
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => MultiChildReportPage(
+                            connection: widget.connection,
+                            childNames: result.childNames,
+                          ),
+                        ),
+                      )
+                    : null,
+                child: Text(
+                  unlocked(BillingBenefit.multiChildAnalysis)
+                      ? '다자녀 심층 분석'
+                      : '다자녀 심층 분석 · GOLD',
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -366,38 +424,7 @@ class _FamilyInsightsState extends State<FamilyInsights>
                       ],
                     ),
                   ],
-                  if (analysis)
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final period in ['weekly', 'monthly'])
-                          TextButton(
-                            onPressed: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => ExtendedReportPage(
-                                  connection: widget.connection,
-                                  childId: result.child!,
-                                  period: period,
-                                ),
-                              ),
-                            ),
-                            child: Text(
-                              period == 'weekly' ? '주간 리포트' : '월간 리포트',
-                            ),
-                          ),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => MultiChildReportPage(
-                                connection: widget.connection,
-                                childNames: result.childNames,
-                              ),
-                            ),
-                          ),
-                          child: const Text('다자녀 심층 분석'),
-                        ),
-                      ],
-                    ),
+                  if (analysis) _reportActions(result),
                 ],
               );
             },

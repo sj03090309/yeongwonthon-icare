@@ -16,6 +16,10 @@ go run ./cmd/server
 데이터베이스 경로는 `ICARE_DB_PATH`로 설정할 수 있습니다.
 데모 세션은 기본적으로 꺼져 있으며 폐쇄된 테스트 환경에서만
 `ICARE_DEMO_ENABLED=true`와 `ICARE_DEMO_ACCESS_CODE`를 함께 설정합니다.
+Android 부모 계정의 Supabase 로그인에는 Android 앱과 동일한 프로젝트의
+`ICARE_SUPABASE_URL`과 `ICARE_SUPABASE_PUBLISHABLE_KEY`를 지정합니다.
+임시 PASS 결제를 사용할 환경에서는 `ICARE_SIMULATED_BILLING=true`를 설정합니다.
+부모 계정의 이용권과 혜택은 서버에 저장되며 청구 금액은 0원입니다.
 기본 리포트는 규칙 기반입니다. 로컬 개발 중에는
 [`ICARE_AI_PROVIDER=codex`](#로컬-codex-연동)로 보호자에게 보여 줄 질문을 Codex로 생성할 수 있습니다.
 Android에서 수집한 앱 이름과 OS 분류를 가족의 사용 기록과 리포트에 표시합니다.

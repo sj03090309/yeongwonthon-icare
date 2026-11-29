@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS community_post_authors (
   post_id TEXT PRIMARY KEY REFERENCES community_items(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS community_comment_authors (
+  comment_id TEXT PRIMARY KEY REFERENCES community_items(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
 INSERT OR IGNORE INTO community_items(id,kind,title,body,author_alias,tags,source,created_at)
 VALUES ('demo-conversation','post','아이와 게임 이야기를 시작해 보세요','오늘 즐거웠던 순간을 편하게 물어보는 대화 예시입니다.','시연용 보호자','["대화","게임"]','synthetic',2),
        ('demo-routine','post','함께 생활 습관을 정하는 방법','서로의 일정을 이야기하고 함께 실천할 목표를 정하는 예시입니다.','시연용 보호자','["생활 습관"]','synthetic',1);

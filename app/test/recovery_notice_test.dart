@@ -71,7 +71,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('다시 불러오는 중…'), findsOneWidget);
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '다시 불러오는 중…'))
+          .onPressed,
       isNull,
     );
     await tester.tapAt(retryCenter);

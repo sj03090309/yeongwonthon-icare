@@ -4,8 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../parent_home/account_settings_page.dart';
+import '../parent_home/community_connection.dart';
 import '../parent_home/design.dart';
 import '../parent_home/parent_home.dart';
+import '../parent_home/recovery_notice.dart';
+import '../parent_home/request_failure.dart';
 import 'auth_page.dart';
 
 enum _AccountRole { admin, user }
@@ -186,7 +189,96 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
                 const AccountSettingsEntry(),
               ],
             )
-          : ParentHome(key: ValueKey(user.id), designPreview: true),
+          : _LiveParentHome(
+              key: ValueKey(user.id),
+              accessToken: widget.auth.currentSession?.accessToken,
+            ),
+    );
+  }
+}
+
+class _LiveParentHome extends StatefulWidget {
+  const _LiveParentHome({super.key, required this.accessToken});
+
+  final String? accessToken;
+
+  @override
+  State<_LiveParentHome> createState() => _LiveParentHomeState();
+}
+
+class _LiveParentHomeState extends State<_LiveParentHome> {
+  late final _base = ParentHome.serviceApiBase;
+  late final _connection = CommunityConnection(_base);
+  bool _connecting = false;
+  IcareRequestFailure? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_base.isNotEmpty) unawaited(_connect());
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveParentHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_base.isNotEmpty && widget.accessToken != oldWidget.accessToken) {
+      unawaited(_connect());
+    }
+  }
+
+  Future<void> _connect() async {
+    if (_connecting) return;
+    final token = widget.accessToken;
+    if (token == null) return;
+    setState(() {
+      _connecting = true;
+      _failure = null;
+    });
+    try {
+      await _connection.signInSupabase(token);
+    } catch (error) {
+      if (mounted) _failure = IcareRequestFailure.from(error);
+    } finally {
+      if (mounted) {
+        setState(() => _connecting = false);
+        if (widget.accessToken != token) unawaited(_connect());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _connection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_base.isEmpty) {
+      return const Center(child: Text('앱의 서비스 서버 주소가 설정되지 않았어요.'));
+    }
+    return ListenableBuilder(
+      listenable: _connection,
+      builder: (context, _) {
+        if (_connection.supportId != null && widget.accessToken != null) {
+          return ParentHome(connection: _connection, disposeConnection: false);
+        }
+        if (_connecting) {
+          return const Center(
+            child: CircularProgressIndicator(semanticsLabel: '서비스 연결 중'),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            RecoveryNotice.forFailure(
+              _failure ?? const IcareRequestFailure('서비스 연결을 다시 확인해 주세요.'),
+              title: '아이케어 서비스에 연결하지 못했어요',
+              onRetry: _connect,
+            ),
+          ],
+        );
+      },
     );
   }
 }

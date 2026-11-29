@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
-func TestPostsAreSyntheticReadOnlyAndParentOnly(t *testing.T) {
+func TestSeedPostsRemainSyntheticAndParentOnly(t *testing.T) {
 	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
 	if err != nil {
 		t.Fatal(err)
@@ -33,9 +35,88 @@ func TestPostsAreSyntheticReadOnlyAndParentOnly(t *testing.T) {
 	if w = callJSON(t, s, http.MethodGet, "/v1/posts/unknown", parent, nil); w.Code != 404 {
 		t.Fatalf("missing: %d", w.Code)
 	}
-	if w = postJSON(t, s, "/v1/posts", parent, map[string]string{"title": "test"}); w.Code != 405 {
-		t.Fatalf("write: %d", w.Code)
+}
+
+func TestParentsWriteLivePostsAndCommentsOncePerRequest(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db.sqlite3", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { s.Close() })
+	parentID, parent := getSession(t, s, "parent")
+	_, reader := getSession(t, s, "parent")
+	_, child := getSession(t, s, "child")
+	write := func(path, token, key, payload string, status int, response any) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(payload))
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		r.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s: got %d, want %d (%s)", path, w.Code, status, w.Body)
+		}
+		if response != nil && json.Unmarshal(w.Body.Bytes(), response) != nil {
+			t.Fatalf("%s: invalid result %s", path, w.Body)
+		}
+	}
+
+	const postPath = "/v1/posts"
+	const postBody = `{"title":"  게임 이야기  ","body":" 아이와 대화한 경험입니다. ","topic":" 마인크래프트 "}`
+	const postKey = "post-attempt"
+	write(postPath, "", postKey, postBody, http.StatusUnauthorized, nil)
+	write(postPath, child, postKey, postBody, http.StatusForbidden, nil)
+	write(postPath, parent, postKey, `{"title":"제목만"}`, http.StatusUnprocessableEntity, nil)
+	var created, replayed post
+	write(postPath, parent, postKey, postBody, http.StatusCreated, &created)
+	if created.ID == "" || created.Source != "live" || created.Title != "게임 이야기" ||
+		created.Body != "아이와 대화한 경험입니다." || created.AuthorAlias != communityParentAlias ||
+		len(created.Tags) != 1 || created.Tags[0] != "마인크래프트" {
+		t.Fatalf("created post = %+v", created)
+	}
+	write(postPath, parent, postKey, postBody, http.StatusOK, &replayed)
+	if replayed.ID != created.ID {
+		t.Fatalf("replayed post ID = %q, want %q", replayed.ID, created.ID)
+	}
+	write(postPath, parent, postKey, `{"title":"바뀐 제목","body":"내용"}`, http.StatusConflict, nil)
+
+	commentPath := postPath + "/" + created.ID + "/comments"
+	const commentKey = "comment-attempt"
+	const commentBody = `{"body":"  이야기 잘 읽었어요.  "}`
+	write(commentPath, child, commentKey, commentBody, http.StatusForbidden, nil)
+	write(commentPath, reader, commentKey, `{"body":" "}`, http.StatusUnprocessableEntity, nil)
+	write(postPath+"/demo-conversation/comments", reader, commentKey, commentBody, http.StatusNotFound, nil)
+	var reply, repeatedReply comment
+	write(commentPath, reader, commentKey, commentBody, http.StatusCreated, &reply)
+	write(commentPath, reader, commentKey, commentBody, http.StatusOK, &repeatedReply)
+	if reply.ID == "" || repeatedReply != reply || reply.Body != "이야기 잘 읽었어요." {
+		t.Fatalf("created/replayed comments = %+v / %+v", reply, repeatedReply)
+	}
+	write(commentPath, reader, commentKey, `{"body":"바뀐 댓글"}`, http.StatusConflict, nil)
+	w := callJSON(t, s, http.MethodGet, postPath+"/"+created.ID+"?source=live", parent, nil)
+	var detail post
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil ||
+		len(detail.CommentItems) != 1 || detail.CommentItems[0] != reply {
+		t.Fatalf("post detail: %d %s", w.Code, w.Body)
+	}
+	w = callJSON(t, s, http.MethodGet, postPath+"?source=live&topic=마인크래프트", reader, nil)
+	var feed struct{ Posts []post }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &feed) != nil ||
+		len(feed.Posts) != 1 || feed.Posts[0].ID != created.ID {
+		t.Fatalf("live topic feed: %d %s", w.Code, w.Body)
+	}
+
+	if _, err := s.db.Exec("UPDATE community_items SET hidden=1 WHERE id=?", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	write(commentPath, reader, commentKey, commentBody, http.StatusNotFound, nil)
+	write(postPath, parent, postKey, postBody, http.StatusNotFound, nil)
+	if _, err := s.db.Exec("INSERT INTO member_state VALUES (?,'suspended',1)", parentID); err != nil {
+		t.Fatal(err)
+	}
+	write(postPath, parent, "post-after-suspension", postBody, http.StatusUnauthorized, nil)
 }
 
 func TestParentPostsFilterSourceInListDetailAndComments(t *testing.T) {

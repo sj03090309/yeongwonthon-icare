@@ -15,17 +15,22 @@ import (
 )
 
 type Config struct {
-	DatabasePath     string
-	DemoCode         string
-	Analyzer         Analyzer
-	ModelName        string
-	AllowedWebOrigin string
+	DatabasePath           string
+	DemoCode               string
+	SimulatedBilling       bool
+	Analyzer               Analyzer
+	ModelName              string
+	AllowedWebOrigin       string
+	SupabaseURL            string
+	SupabasePublishableKey string
+	SupabaseHTTPClient     *http.Client
 }
 
 type Server struct {
 	db         *sql.DB
 	config     Config
 	mux        *http.ServeMux
+	supabase   *supabaseAuth
 	jobsMu     sync.Mutex
 	jobs       sync.WaitGroup
 	closing    bool
@@ -65,6 +70,10 @@ func New(config Config) (*Server, error) {
 			return nil, fmt.Errorf("invalid web origin")
 		}
 	}
+	supabase, err := newSupabaseAuth(config)
+	if err != nil {
+		return nil, err
+	}
 	connector, err := sqlite.NewConnector(config.DatabasePath)
 	if err != nil {
 		return nil, err
@@ -85,11 +94,12 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 	jobContext, cancelJobs := context.WithCancel(context.Background())
-	s := &Server{db: db, config: config, mux: http.NewServeMux(), jobContext: jobContext, cancelJobs: cancelJobs, reportGate: make(chan struct{}, 1)}
+	s := &Server{db: db, config: config, mux: http.NewServeMux(), supabase: supabase, jobContext: jobContext, cancelJobs: cancelJobs, reportGate: make(chan struct{}, 1)}
 	s.mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("POST /v1/sessions/demo", s.demoSession)
+	s.mux.HandleFunc("POST /v1/sessions/supabase", s.supabaseSession)
 	s.mux.HandleFunc("GET /v1/me", s.me)
 	s.mux.HandleFunc("GET /v1/me/subscription", s.getSubscription)
 	s.mux.HandleFunc("GET /v1/billing/plans", s.getBillingPlans)
@@ -105,7 +115,9 @@ func New(config Config) (*Server, error) {
 	s.mux.HandleFunc("GET /v1/children/{childID}/usage-goals", s.getUsageGoals)
 	s.mux.HandleFunc("DELETE /v1/me/activity-data", s.deleteActivity)
 	s.mux.HandleFunc("GET /v1/posts", s.listPosts)
+	s.mux.HandleFunc("POST /v1/posts", s.createPost)
 	s.mux.HandleFunc("GET /v1/posts/{postID}", s.getPost)
+	s.mux.HandleFunc("POST /v1/posts/{postID}/comments", s.createComment)
 	s.mux.HandleFunc("POST /v1/posts/{postID}/reports", s.submitModeration)
 	s.mux.HandleFunc("POST /v1/posts/{postID}/comments/{commentID}/reports", s.submitModeration)
 	s.mux.HandleFunc("GET /v1/reports/multi-child", s.multiChildReport)

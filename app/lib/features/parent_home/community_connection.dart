@@ -307,11 +307,13 @@ class CommunityConnection extends ChangeNotifier {
     Map<String, String>? query,
     String method = 'POST',
     String? idempotencyKey,
+    String? upstreamToken,
   }) async {
     final uri = base.resolve('/v1/$path').replace(queryParameters: query);
     final session = _token;
     final headers = {
-      if (session != null) 'authorization': 'Bearer $session',
+      if ((upstreamToken ?? session) case final bearer?)
+        'authorization': 'Bearer $bearer',
       if (body != null) 'content-type': 'application/json',
       'idempotency-key': ?idempotencyKey,
     };
@@ -333,7 +335,9 @@ class CommunityConnection extends ChangeNotifier {
           ? IcareRequestFailure.connection
           : const IcareRequestFailure('서버에 연결할 수 없어요. 연결 상태를 확인해 주세요.');
     }
-    if (reply.statusCode == 401 && path != 'sessions/demo') {
+    if (reply.statusCode == 401 &&
+        upstreamToken == null &&
+        path != 'sessions/demo') {
       if (!_closed && session == _token) {
         _token = null;
         supportId = null;
@@ -350,7 +354,7 @@ class CommunityConnection extends ChangeNotifier {
         statusCode: 401,
       );
     }
-    if (reply.statusCode != 200) {
+    if (reply.statusCode != 200 && reply.statusCode != 201) {
       if (reply.statusCode == 403 && _consentRequired(reply)) {
         throw IcareRequestFailure(
           '자녀가 사용 기록 공유에 동의해야 볼 수 있어요.',
@@ -358,9 +362,17 @@ class CommunityConnection extends ChangeNotifier {
         );
       }
       final message = switch (reply.statusCode) {
+        400 || 422 when body != null && path == 'posts' => '제목과 내용을 확인해 주세요.',
+        400 || 422 when body != null && path.endsWith('/comments') =>
+          '댓글 내용을 확인해 주세요.',
+        401 when upstreamToken != null => '로그인 상태를 확인할 수 없어요. 다시 로그인해 주세요.',
         401 => '테스트 접속 코드를 확인해 주세요.',
         403 => '이 계정으로 현재 이용할 수 없어요.',
         404 => '요청한 내용을 찾을 수 없어요.',
+        409
+            when body != null &&
+                (path == 'posts' || path.endsWith('/comments')) =>
+          '등록 요청이 충돌했어요. 내용을 확인해 주세요.',
         429 => '잠시 후 다시 시도해 주세요.',
         _ => null,
       };
@@ -466,6 +478,26 @@ class CommunityConnection extends ChangeNotifier {
     });
   }
 
+  Future<void> signInSupabase(String accessToken) {
+    if (role != 'parent') {
+      return Future.error(const IcareRequestFailure('부모 계정으로 로그인해 주세요.'));
+    }
+    return _signIn ??= _connectSupabase(accessToken).whenComplete(() {
+      _signIn = null;
+    });
+  }
+
+  Future<void> _connectSupabase(String accessToken) async {
+    await _restoration;
+    if (_closed) return;
+    final result = await _request(
+      'sessions/supabase',
+      body: const {},
+      upstreamToken: accessToken,
+    );
+    await _commitSession(result, preserveSameAccount: true);
+  }
+
   Future<void> _connect(String code) async {
     await _restoration;
     if (_closed) return;
@@ -477,6 +509,13 @@ class CommunityConnection extends ChangeNotifier {
         'device_credential': _deviceKey,
       },
     );
+    await _commitSession(result);
+  }
+
+  Future<void> _commitSession(
+    _Json result, {
+    bool preserveSameAccount = false,
+  }) async {
     if (_closed) return;
     final token = result['token'] as String;
     final id = result['user']['id'] as String;
@@ -485,9 +524,12 @@ class CommunityConnection extends ChangeNotifier {
     );
     if (_closed) return;
     _token = token;
+    final accountChanged = supportId != id;
     supportId = id;
     _restoreFailure = null;
-    _billing?.setSession(id, subscription: result['subscription']);
+    if (!preserveSameAccount || accountChanged) {
+      _billing?.setSession(id, subscription: result['subscription']);
+    }
     notifyListeners();
   }
 
@@ -935,6 +977,36 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     }
   }
 
+  Future<void> _writePost() async {
+    final connection = widget.connection;
+    final account = widget.supportId;
+    if (account == null ||
+        !_activeAccount ||
+        connection.role != 'parent' ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _searchFocus.unfocus();
+    final created = await _CommunityComposePage.open(
+      context,
+      connection: connection,
+      supportId: account,
+    );
+    if (created != true ||
+        !mounted ||
+        widget.connection != connection ||
+        widget.supportId != account ||
+        !_activeAccount) {
+      return;
+    }
+    _search.clear();
+    _showSearch = false;
+    _load.reset();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('게시글을 등록했어요.')));
+    await _refresh();
+  }
+
   void _toggleSearch() {
     setState(() {
       _showSearch = !_showSearch;
@@ -986,6 +1058,7 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
     future: _load.future,
     builder: (context, result) {
       final active = _activeAccount;
+      final canWrite = active && widget.connection.role == 'parent';
       final data = active ? result.data ?? _load.lastData : null;
       final all = (data?['posts'] as List?)?.cast<_Json>() ?? const [];
       final words = _search.text.trim().toLowerCase().split(RegExp(r'\s+'));
@@ -1067,6 +1140,15 @@ class _ConnectedCommunityState extends State<ConnectedCommunity> {
                     : null,
               ),
               if (active && _showSearch) _searchField(),
+              if (canWrite)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: _writePost,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('글 쓰기'),
+                  ),
+                ),
               const SizedBox(height: 12),
               if (shown.isNotEmpty)
                 Padding(
@@ -1192,6 +1274,25 @@ class _PostPageState extends State<_PostPage> {
     }
   }
 
+  Future<void> _writeComment() async {
+    if (!_activeAccount ||
+        widget.connection.role != 'parent' ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final created = await _CommunityComposePage.open(
+      context,
+      connection: widget.connection,
+      supportId: widget.supportId,
+      postPath: widget.path,
+    );
+    if (created != true || !mounted || !_activeAccount) return;
+    _load.reset();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('댓글을 등록했어요.')));
+    await _refresh();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.connection,
@@ -1244,6 +1345,7 @@ class _PostPageState extends State<_PostPage> {
       authorBadge: BillingPlanId.parsePaidBadge(item['authorBadge']),
       body: item['body'] as String,
       tags: _communityTags(item),
+      onWriteComment: widget.connection.role == 'parent' ? _writeComment : null,
       notice: refreshError != null
           ? _CommunityStatus.failure(
               error: refreshError,
@@ -1284,6 +1386,241 @@ class _PostPageState extends State<_PostPage> {
       ],
     );
   }
+}
+
+class _CommunityComposePage extends StatefulWidget {
+  const _CommunityComposePage({
+    required this.connection,
+    required this.supportId,
+    this.postPath,
+  });
+
+  final CommunityConnection connection;
+  final String supportId;
+  final String? postPath;
+
+  static Future<bool?> open(
+    BuildContext context, {
+    required CommunityConnection connection,
+    required String supportId,
+    String? postPath,
+  }) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Navigator.of(context).push<bool>(
+      PageRouteBuilder(
+        pageBuilder: (_, _, _) => _CommunityComposePage(
+          connection: connection,
+          supportId: supportId,
+          postPath: postPath,
+        ),
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 260),
+        reverseTransitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        transitionsBuilder: (_, animation, _, child) {
+          if (reduceMotion) return child;
+          final reveal = animation.drive(
+            CurveTween(curve: Curves.easeOutCubic),
+          );
+          return FadeTransition(
+            opacity: reveal,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(0, .035),
+                end: Offset.zero,
+              ).animate(reveal),
+              child: ScaleTransition(
+                scale: Tween(begin: .985, end: 1.0).animate(reveal),
+                alignment: Alignment.bottomCenter,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  State<_CommunityComposePage> createState() => _CommunityComposePageState();
+}
+
+class _CommunityComposePageState extends State<_CommunityComposePage> {
+  static const _titleLimit = 100;
+  static const _postLimit = 4000;
+  static const _commentLimit = 1000;
+
+  final _title = TextEditingController();
+  final _body = TextEditingController();
+  bool _submitting = false;
+  IcareRequestFailure? _failure;
+  (String, String)? _lastSubmission;
+  String? _requestKey;
+
+  bool get _isPost => widget.postPath == null;
+  int get _bodyLimit => _isPost ? _postLimit : _commentLimit;
+  bool get _active =>
+      !widget.connection._closed &&
+      widget.connection.role == 'parent' &&
+      widget.connection.supportId == widget.supportId;
+
+  bool get _valid {
+    final title = _title.text.trim();
+    final body = _body.text.trim();
+    return (!_isPost ||
+            (title.isNotEmpty && title.runes.length <= _titleLimit)) &&
+        body.isNotEmpty &&
+        body.runes.length <= _bodyLimit;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _onEdited(String _) => setState(() => _failure = null);
+
+  Future<void> _submit() async {
+    if (_submitting || !_active || !_valid) return;
+    final title = _title.text.trim();
+    final body = _body.text.trim();
+    if (_lastSubmission != (title, body)) {
+      _lastSubmission = (title, body);
+      _requestKey = CommunityConnection._testDeviceKey();
+    }
+    final postPath = widget.postPath;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _submitting = true;
+      _failure = null;
+    });
+    try {
+      await widget.connection._request(
+        postPath == null ? 'posts' : '$postPath/comments',
+        body: {if (_isPost) 'title': title, 'body': body},
+        idempotencyKey: _requestKey,
+      );
+      if (!mounted) return;
+      if (_active) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() => _submitting = false);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _failure = IcareRequestFailure.from(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.connection,
+    builder: (context, _) {
+      final enabled = _active && !_submitting;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final titleTooLong = _title.text.trim().runes.length > _titleLimit;
+      final bodyTooLong = _body.text.trim().runes.length > _bodyLimit;
+      final message = _active
+          ? _failure?.message
+          : _PostPageState._sessionChanged;
+      return PopScope(
+        canPop: !_submitting,
+        child: Scaffold(
+          appBar: AppBar(title: Text(_isPost ? '글 쓰기' : '댓글 쓰기')),
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              children: [
+                if (_isPost)
+                  TextField(
+                    controller: _title,
+                    textInputAction: TextInputAction.next,
+                    enabled: enabled,
+                    maxLength: _titleLimit,
+                    onChanged: _onEdited,
+                    decoration: InputDecoration(
+                      labelText: '제목',
+                      errorText: titleTooLong ? '제목은 100자까지 입력할 수 있어요.' : null,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                if (_isPost) const SizedBox(height: 12),
+                TextField(
+                  controller: _body,
+                  keyboardType: TextInputType.multiline,
+                  enabled: enabled,
+                  minLines: _isPost ? 7 : 4,
+                  maxLines: 12,
+                  maxLength: _bodyLimit,
+                  onChanged: _onEdited,
+                  decoration: InputDecoration(
+                    labelText: _isPost ? '내용' : '댓글 내용',
+                    alignLabelWithHint: true,
+                    errorText: bodyTooLong ? '$_bodyLimit자까지 입력할 수 있어요.' : null,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (message != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        style: lettering(
+                          14,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: enabled && _valid ? _submit : null,
+                  child: Semantics(
+                    liveRegion: _submitting,
+                    child: AnimatedSwitcher(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      child: _submitting
+                          ? Row(
+                              key: const ValueKey('submitting'),
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                if (!reduceMotion)
+                                  const SizedBox.square(
+                                    dimension: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                const Text('등록 중…'),
+                              ],
+                            )
+                          : Text(
+                              _isPost ? '글 등록' : '댓글 등록',
+                              key: const ValueKey('ready'),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _ReportForm extends StatefulWidget {

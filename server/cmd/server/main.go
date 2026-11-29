@@ -63,7 +63,14 @@ func run() error {
 		}
 	}
 	addr := listenAddress()
-	config := api.Config{DatabasePath: path, DemoCode: demoCode, AllowedWebOrigin: os.Getenv("ICARE_WEB_ORIGIN")}
+	config := api.Config{
+		DatabasePath:           path,
+		DemoCode:               demoCode,
+		SimulatedBilling:       os.Getenv("ICARE_SIMULATED_BILLING") == "true",
+		AllowedWebOrigin:       os.Getenv("ICARE_WEB_ORIGIN"),
+		SupabaseURL:            os.Getenv("ICARE_SUPABASE_URL"),
+		SupabasePublishableKey: os.Getenv("ICARE_SUPABASE_PUBLISHABLE_KEY"),
+	}
 	if err := configureAnalyzer(addr, &config); err != nil {
 		return err
 	}
