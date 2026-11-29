@@ -276,33 +276,72 @@ class _UsageCalendarPageState extends State<UsageCalendarPage>
                       _weekPicker(),
                     ],
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final range in [false, true])
-                            ChoiceChip(
-                              key: ValueKey(
-                                range ? 'usage-range-mode' : 'usage-day-mode',
-                              ),
-                              label: Text(range ? '기간 선택' : '하루 선택'),
-                              showCheckmark: false,
-                              selected: _rangeMode == range,
-                              onSelected: (_) => _setMode(range),
-                              selectedColor: Palette.mint,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
+                      padding: const EdgeInsets.fromLTRB(8, 5, 8, 0),
+                      child: SegmentedButton<bool>(
+                        expandedInsets: EdgeInsets.zero,
+                        showSelectedIcon: false,
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(
+                            Size(0, 48),
+                          ),
+                          shape: const WidgetStatePropertyAll(
+                            RoundedRectangleBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(10),
                               ),
                             ),
+                          ),
+                          side: const WidgetStatePropertyAll(
+                            BorderSide(color: Palette.line),
+                          ),
+                          backgroundColor: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.selected)
+                                ? Palette.mint
+                                : Palette.white,
+                          ),
+                          foregroundColor: const WidgetStatePropertyAll(
+                            Palette.forest,
+                          ),
+                        ),
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('하루 선택')),
+                          ButtonSegment(value: true, label: Text('기간 선택')),
                         ],
+                        selected: {_rangeMode},
+                        onSelectionChanged: (selection) =>
+                            _setMode(selection.single),
                       ),
                     ),
                     if (_rangeMode && (_anchor == null || _end == null))
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+                        padding: const EdgeInsets.fromLTRB(12, 7, 12, 2),
                         child: Text(
                           _anchor == null ? '시작 날짜를 선택하세요.' : '종료 날짜를 선택하세요.',
-                          style: lettering(12, color: Palette.muted),
+                          style: lettering(13, color: Palette.muted),
+                        ),
+                      )
+                    else if (_records.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 7, 12, 2),
+                        child: Row(
+                          children: [
+                            const SizedBox.square(
+                              dimension: 5,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Palette.brand,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                '점은 이용 기록이 있는 날을 뜻해요.',
+                                style: lettering(13, color: Palette.muted),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],
@@ -727,78 +766,101 @@ class _UsageResults extends StatelessWidget {
     );
     return Semantics(
       liveRegion: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (isRange || days.isNotEmpty)
-              Text(title, style: lettering(17, weight: FontWeight.w700)),
-            if (days.isEmpty)
-              Text(
-                isRange ? '선택한 기간에 이용 기록이 없어요.' : '$firstLabel에는 이용 기록이 없어요.',
-                style: lettering(15, color: Palette.muted),
-              )
-            else ...[
-              const SizedBox(height: 3),
-              Text.rich(
-                TextSpan(
-                  text: '기록된 이용시간 ',
-                  children: [
-                    TextSpan(
-                      text: total,
-                      style: lettering(24, weight: FontWeight.w800),
-                    ),
-                    if (isRange)
-                      TextSpan(text: ' · ${days.length}/$spanDays일 기록'),
-                  ],
-                ),
-                style: lettering(13, color: Palette.muted),
-              ),
-              const SizedBox(height: 12),
-            ],
-            for (final (index, day) in days.indexed) ...[
-              if (index != 0) const Divider(height: 20, color: Palette.line),
-              if (isRange)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 5),
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      Text(
-                        _UsageCalendarPageState._shortDate(day.date),
-                        style: lettering(15, weight: FontWeight.w700),
-                      ),
-                      Text(
-                        formatUsageDuration(day.totalMs),
-                        style: lettering(14, color: Palette.muted),
-                      ),
-                    ],
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Palette.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isRange || days.isNotEmpty)
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: lettering(17, weight: FontWeight.w700),
                   ),
                 ),
-              for (final app in day.apps)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
+              if (days.isEmpty)
+                Text(
+                  isRange ? '선택한 기간에 이용 기록이 없어요.' : '$firstLabel에는 이용 기록이 없어요.',
+                  style: lettering(15, color: Palette.muted),
+                )
+              else ...[
+                const SizedBox(height: 3),
+                Text.rich(
+                  TextSpan(
+                    text: '기록된 이용시간 ',
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: Text(app.name, style: lettering(15)),
+                      TextSpan(
+                        text: total,
+                        style: lettering(24, weight: FontWeight.w800),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          formatUsageDuration(app.durationMs),
-                          textAlign: TextAlign.end,
+                      if (isRange)
+                        TextSpan(text: ' · ${days.length}/$spanDays일 기록'),
+                    ],
+                  ),
+                  style: lettering(13, color: Palette.muted),
+                ),
+                const SizedBox(height: 14),
+                const Divider(height: 1, color: Palette.line),
+                const SizedBox(height: 12),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    '앱별 이용시간',
+                    style: lettering(14, color: Palette.muted),
+                  ),
+                ),
+              ],
+              for (final (index, day) in days.indexed) ...[
+                if (index != 0) const Divider(height: 20, color: Palette.line),
+                if (isRange)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        Text(
+                          _UsageCalendarPageState._shortDate(day.date),
                           style: lettering(15, weight: FontWeight.w700),
                         ),
-                      ),
-                    ],
+                        Text(
+                          formatUsageDuration(day.totalMs),
+                          style: lettering(14, color: Palette.muted),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                for (final (index, app) in day.apps.indexed) ...[
+                  if (index != 0) const Divider(height: 1, color: Palette.line),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(app.name, style: lettering(15)),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            formatUsageDuration(app.durationMs),
+                            textAlign: TextAlign.end,
+                            style: lettering(15, weight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

@@ -92,18 +92,20 @@ class CommunityListRow extends StatelessWidget {
     required this.onTap,
     this.authorBadge,
     this.tags = const [],
+    this.padding = const EdgeInsets.symmetric(vertical: 14),
   });
 
   final String title, byline;
   final List<String> tags;
   final BillingPlanId? authorBadge;
   final VoidCallback onTap;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: padding,
       child: Row(
         children: [
           Expanded(

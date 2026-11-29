@@ -7,8 +7,67 @@ import '../../platform/activity_batch.dart';
 import '../../platform/activity_collector.dart';
 import '../../platform/device_bridge.dart';
 import '../parent_home/community_connection.dart';
+import '../parent_home/design.dart';
 import '../parent_home/recovery_notice.dart';
 import '../parent_home/request_failure.dart';
+
+enum _ChildStage {
+  restoring('기기 상태를 확인하고 있어요', '가족 연결과 공유 설정을 불러오는 중이에요.', Icons.sync_rounded),
+  signedOut(
+    '먼저 접속해 주세요',
+    '받은 테스트 접속 코드를 입력해 주세요.',
+    Icons.person_outline_rounded,
+  ),
+  needsRetry(
+    '연결 상태를 확인해 주세요',
+    '가족 연결 상태를 확인하지 못했어요.',
+    Icons.info_outline_rounded,
+  ),
+  needsFamily(
+    '부모님과 연결하기',
+    '부모님이 보내 준 가족 연결 코드를 입력해 주세요.',
+    Icons.group_outlined,
+  ),
+  withdrawing(
+    '이 기기의 공유를 멈췄어요',
+    '공유 중단 요청을 서버에 다시 보내 주세요.',
+    Icons.pause_rounded,
+  ),
+  withdrawn(
+    '이용 기록 공유가 꺼졌어요',
+    '다시 동의하면 앱별 사용시간과 날짜가 가족에게 보여요.',
+    Icons.shield_outlined,
+  ),
+  unavailable(
+    '이용 기록을 확인할 수 없어요',
+    '앱 이용 기록을 읽을 수 있는지 확인하지 못했어요.',
+    Icons.info_outline_rounded,
+  ),
+  androidOnly(
+    '전송을 지원하지 않는 기기예요',
+    '앱 이용 기록 전송은 Android 기기에서 지원해요.',
+    Icons.info_outline_rounded,
+  ),
+  needsPermission(
+    '사용 기록을 볼 수 있게 해 주세요',
+    '설정에서 아이케어의 ‘사용정보 접근’을 허용해 주세요.',
+    Icons.key_outlined,
+  ),
+  ready(
+    '이용 기록을 보낼 수 있어요',
+    '최근 7일의 앱 이용 기록을 가족에게 보내요.',
+    Icons.stacked_bar_chart_rounded,
+  ),
+  sharing(
+    '자동 공유가 켜져 있어요',
+    '최근 7일의 기록을 지금 보낼 수도 있어요.',
+    Icons.stacked_bar_chart_rounded,
+  );
+
+  const _ChildStage(this.title, this.description, this.icon);
+  final String title, description;
+  final IconData icon;
+}
 
 class ChildConnectionPage extends StatefulWidget {
   const ChildConnectionPage({
@@ -27,6 +86,8 @@ class ChildConnectionPage extends StatefulWidget {
 
 class _ChildConnectionPageState extends State<ChildConnectionPage>
     with WidgetsBindingObserver {
+  static const _sharingExplanation =
+      '공유를 켜면 가족에게 앱별 사용시간과 날짜가 보여요. 대화나 입력한 글은 공유하지 않아요.';
   late final DeviceBridge bridge = widget.deviceBridge ?? DeviceBridge();
   static final batchBuilder = UsageBatchBuilder(publicApps: const {});
   final accessCode = TextEditingController();
@@ -41,10 +102,13 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Map<String, dynamic> capabilities = {};
   bool sending = false;
   int uploadGeneration = 0;
-  String? uploadMessage;
-  IcareRequestFailure? uploadFailure;
+  ({String message, bool confirmed})? _uploadResult;
+  IcareRequestFailure? _uploadFailure;
   String? revocationKey;
   bool withdrawalPending = false;
+  ({bool enabled, int pendingBatches})? _collectionStatus;
+  int _statusGeneration = 0;
+  DateTime? _lastManualSend;
 
   bool get supportsUsage => capabilities['usageQuerySupported'] == true;
   bool get usageAccess => capabilities['usageAccess'] == true;
@@ -60,6 +124,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshCapabilities());
+      unawaited(_refreshCollectionStatus());
       if (withdrawalPending && widget.connection.supportId != null) {
         unawaited(_perform(() => _sendWithdrawal(begin: false)));
       }
@@ -75,8 +140,42 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     }
   }
 
+  Future<void> _refreshCollectionStatus() async {
+    final connection = widget.connection;
+    final scope = connection.activityScope;
+    if (!bridge.isAndroid || !familyLoaded || !joined || scope == null) return;
+    final generation = ++_statusGeneration;
+    ({bool enabled, int pendingBatches})? snapshot;
+    try {
+      final state = await bridge.getCollectionStatus(
+        base: connection.base.toString(),
+        childId: connection.supportId,
+        scope: scope,
+      );
+      if (state
+          case {
+            'enabled': final bool enabled,
+            'pendingBatches': final int pendingBatches,
+          }
+          when state['lastError'] == null) {
+        snapshot = (enabled: enabled, pendingBatches: pendingBatches);
+      }
+    } on PlatformException {
+      // A status lookup can fail independently of family or consent checks.
+    }
+    if (!mounted ||
+        generation != _statusGeneration ||
+        scope != connection.activityScope) {
+      return;
+    }
+    setState(() => _collectionStatus = snapshot);
+  }
+
   Future<void> _restore({bool retry = false}) async {
-    if (retry) setState(() => restoring = true);
+    if (retry) {
+      if (restoring) return;
+      setState(() => restoring = true);
+    }
     try {
       await _refreshCapabilities();
       if (retry) {
@@ -88,7 +187,10 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     } catch (e) {
       if (mounted) error = e;
     } finally {
-      if (mounted) setState(() => restoring = false);
+      if (mounted) {
+        setState(() => restoring = false);
+        unawaited(_refreshCollectionStatus());
+      }
     }
   }
 
@@ -128,8 +230,9 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Future<void> _changeConsent(bool enabled) async {
     uploadGeneration++;
     sending = false;
-    uploadMessage = null;
-    uploadFailure = null;
+    _uploadResult = null;
+    _uploadFailure = null;
+    _lastManualSend = null;
     if (bridge.isAndroid && !enabled) {
       await _sendWithdrawal(begin: true);
       return;
@@ -153,11 +256,17 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     try {
       final response = await bridge.openUsageAccessSettings();
       if (mounted && response['opened'] != true) {
-        setState(() => uploadMessage = '설정을 열 수 없어요. 기기 설정에서 사용정보 접근을 허용하세요.');
+        setState(
+          () => _setUploadResult('설정을 열 수 없어요. 기기 설정에서 사용정보 접근을 허용하세요.'),
+        );
       }
     } on PlatformException {
-      if (mounted) setState(() => uploadMessage = '기기의 사용정보 접근 설정을 열 수 없어요.');
+      if (mounted) setState(() => _setUploadResult('기기의 사용정보 접근 설정을 열 수 없어요.'));
     }
+  }
+
+  void _setUploadResult(String message, {bool confirmed = false}) {
+    _uploadResult = (message: message, confirmed: confirmed);
   }
 
   Future<void> _sendUsage() async {
@@ -174,8 +283,8 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     bool current() => mounted && generation == uploadGeneration;
     setState(() {
       sending = true;
-      uploadMessage = null;
-      uploadFailure = null;
+      _uploadResult = null;
+      _uploadFailure = null;
     });
     try {
       final me = await widget.connection.profile();
@@ -223,11 +332,16 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         },
       );
       if (current()) {
-        uploadMessage = sent > 0
-            ? '이용 기록을 보냈어요.'
-            : retried > 0
-            ? '전송을 기다리던 이용 기록을 보냈어요.'
-            : '보낼 수 있는 이용 기록이 아직 없어요.';
+        final confirmed = sent > 0 || retried > 0;
+        if (confirmed) _lastManualSend = DateTime.now();
+        _setUploadResult(
+          sent > 0
+              ? '이용 기록을 보냈어요.'
+              : retried > 0
+              ? '전송을 기다리던 이용 기록을 보냈어요.'
+              : '보낼 수 있는 이용 기록이 아직 없어요.',
+          confirmed: confirmed,
+        );
       }
     } on PlatformException catch (e) {
       if (current()) {
@@ -245,30 +359,33 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
           _ => '이용 기록을 보내지 못했어요. 다시 시도하세요.',
         };
         if (androidRecoveryEnabled) {
-          uploadFailure = IcareRequestFailure(
+          _uploadFailure = IcareRequestFailure(
             message,
             kind: e.code == 'UPLOAD_FAILED'
                 ? RecoveryKind.unexpected
                 : RecoveryKind.informational,
           );
         } else {
-          uploadMessage = message;
+          _setUploadResult(message);
         }
         if (e.code == 'WITHDRAWAL_PENDING') withdrawalPending = true;
         if (e.code == 'PERMISSION_REQUIRED' || e.code == 'PERMISSION_REVOKED') {
           await _refreshCapabilities();
         }
       }
-    } catch (error) {
+    } catch (failure) {
       if (current()) {
         if (androidRecoveryEnabled) {
-          uploadFailure = IcareRequestFailure.from(error);
+          _uploadFailure = IcareRequestFailure.from(failure);
         } else {
-          uploadMessage = '이용 기록을 보내지 못했어요. 다시 시도하세요.';
+          _setUploadResult('이용 기록을 보내지 못했어요. 다시 시도하세요.');
         }
       }
     } finally {
-      if (current()) setState(() => sending = false);
+      if (current()) {
+        setState(() => sending = false);
+        unawaited(_refreshCollectionStatus());
+      }
     }
   }
 
@@ -287,7 +404,10 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     } catch (e) {
       if (mounted) error = e;
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        unawaited(_refreshCollectionStatus());
+      }
     }
   }
 
@@ -301,151 +421,581 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('자녀 기기 연결')),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
+  _ChildStage get _stage {
+    if (restoring &&
+        (!androidRecoveryEnabled || widget.connection.restoreFailure == null)) {
+      return _ChildStage.restoring;
+    }
+    if (widget.connection.supportId == null) return _ChildStage.signedOut;
+    if (!familyLoaded) return _ChildStage.needsRetry;
+    if (!joined) return _ChildStage.needsFamily;
+    if (withdrawalPending) return _ChildStage.withdrawing;
+    if (!consent) return _ChildStage.withdrawn;
+    if (!supportsUsage) {
+      return bridge.isAndroid
+          ? _ChildStage.unavailable
+          : _ChildStage.androidOnly;
+    }
+    if (!usageAccess) return _ChildStage.needsPermission;
+    return _collectionStatus?.enabled == true
+        ? _ChildStage.sharing
+        : _ChildStage.ready;
+  }
+
+  Future<void> _signIn() async {
+    if (restoring) return;
+    await _perform(() async {
+      await widget.connection.signIn(accessCode.text.trim());
+      accessCode.clear();
+      await _loadFamily();
+    });
+  }
+
+  Future<void> _joinFamily() => _perform(() async {
+    await widget.connection.joinFamily(
+      inviteCode.text.trim(),
+      usageConsent: consent,
+      displayName: displayName.text.trim(),
+    );
+    joined = true;
+    inviteCode.clear();
+    displayName.clear();
+  });
+
+  Widget _actionButton(
+    String label,
+    VoidCallback? onPressed, {
+    bool secondary = false,
+  }) {
+    const minimumSize = Size(48, 48);
+    final text = Text(label, textAlign: TextAlign.center);
+    return SizedBox(
+      width: double.infinity,
+      child: secondary
+          ? OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: minimumSize,
+                foregroundColor: Palette.forest,
+                side: const BorderSide(color: Palette.brand),
+              ),
+              onPressed: onPressed,
+              child: text,
+            )
+          : FilledButton(
+              style: FilledButton.styleFrom(minimumSize: minimumSize),
+              onPressed: onPressed,
+              child: text,
+            ),
+    );
+  }
+
+  Widget? _stageAction(_ChildStage stage) => switch (stage) {
+    _ChildStage.needsRetry => _actionButton(
+      '가족 상태 다시 확인',
+      busy ? null : () => _perform(_loadFamily),
+    ),
+    _ChildStage.withdrawing => _actionButton(
+      '중단 요청 다시 보내기',
+      busy ? null : () => _perform(() => _sendWithdrawal(begin: false)),
+    ),
+    _ChildStage.withdrawn => _actionButton(
+      '다시 동의하기',
+      busy ? null : () => _perform(() => _changeConsent(true)),
+    ),
+    _ChildStage.needsPermission => _actionButton(
+      '설정 열기',
+      busy ? null : _openUsageSettings,
+    ),
+    _ChildStage.ready || _ChildStage.sharing => _actionButton(
+      '지금 기록 보내기',
+      busy || sending ? null : _sendUsage,
+      secondary: stage == _ChildStage.sharing,
+    ),
+    _ => null,
+  };
+
+  Widget _input(
+    String label,
+    TextEditingController controller, {
+    bool obscure = false,
+    int? maxLength,
+    TextInputAction? inputAction,
+    ValueChanged<String>? onSubmitted,
+  }) => TextField(
+    controller: controller,
+    enabled: !busy && !restoring,
+    obscureText: obscure,
+    maxLength: maxLength,
+    textInputAction: inputAction,
+    onSubmitted: onSubmitted,
+    decoration: InputDecoration(
+      labelText: label,
+      border: InputBorder.none,
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    ),
+  );
+
+  Widget _accessForm() => _ChildSection(
+    footer: '접속한 다음 부모님의 가족 연결 코드를 입력해요.',
+    children: [
+      _input(
+        '테스트 접속 코드',
+        accessCode,
+        obscure: true,
+        inputAction: TextInputAction.done,
+        onSubmitted: (_) => _signIn(),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: _actionButton(
+          busy ? '접속 중…' : '접속',
+          busy || restoring ? null : _signIn,
+        ),
+      ),
+    ],
+  );
+
+  Widget _familyForm() => _ChildSection(
+    children: [
+      _input('가족 연결 코드', inviteCode, inputAction: TextInputAction.next),
+      const _ChildDivider(),
+      _input('가족에게 보여 줄 이름 (선택)', displayName, maxLength: 30),
+      const _ChildDivider(),
+      CheckboxListTile(
+        value: consent,
+        onChanged: busy
+            ? null
+            : (value) => setState(() => consent = value ?? false),
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: const EdgeInsets.fromLTRB(8, 4, 12, 8),
+        title: Text(
+          '앱 이용 기록 공유에 동의해요',
+          style: lettering(15, weight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          _sharingExplanation,
+          style: lettering(14, color: Palette.muted),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
+        child: _actionButton(
+          busy ? '연결 중…' : '가족 연결',
+          busy || !consent ? null : _joinFamily,
+        ),
+      ),
+    ],
+  );
+
+  Widget _deviceState(BuildContext context) {
+    final stage = _stage;
+    final canShare = stage == _ChildStage.ready || stage == _ChildStage.sharing;
+    return _ChildSection(
+      title: '기기 상태',
       children: [
-        if (restoring &&
-            (!androidRecoveryEnabled ||
-                widget.connection.restoreFailure == null))
-          const Center(child: CircularProgressIndicator())
-        else if (widget.connection.supportId == null) ...[
-          if (widget.connection.restoreFailure case final failure?
-              when androidRecoveryEnabled) ...[
-            RecoveryNotice.forFailure(
-              failure,
-              title: '연결된 계정을 확인하지 못했어요',
-              onRetry: busy ? null : () => _restore(retry: true),
+        const _ChildStatusRow('가족 연결', '연결됨'),
+        if (canShare && (_collectionStatus?.pendingBatches ?? 0) > 0) ...[
+          const _ChildDivider(),
+          const _ChildStatusRow('전송 대기', '보낼 기록이 있어요'),
+        ],
+        if (_lastManualSend case final sent? when canShare) ...[
+          const _ChildDivider(),
+          _ChildStatusRow(
+            '최근 직접 보낸 시각',
+            '${sent.month}월 ${sent.day}일 '
+                '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(sent))}',
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _sharing() => _ChildSection(
+    title: '공유 범위',
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          _sharingExplanation,
+          style: lettering(14, color: Palette.muted),
+        ),
+      ),
+      if (joined && consent && !withdrawalPending) ...[
+        const _ChildDivider(),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
+            onPressed: busy
+                ? null
+                : () => _perform(() => _changeConsent(false)),
+            child: const Text('수집 동의 철회'),
+          ),
+        ),
+      ],
+    ],
+  );
+
+  Widget _overview(_ChildStage stage) {
+    if (androidRecoveryEnabled) {
+      if (widget.connection.restoreFailure case final failure?
+          when stage == _ChildStage.signedOut) {
+        return RecoveryNotice.forFailure(
+          failure,
+          title: '연결된 계정을 확인하지 못했어요',
+          onRetry: busy ? null : () => _restore(retry: true),
+        );
+      }
+      if (stage == _ChildStage.needsRetry) {
+        return RecoveryNotice.forFailure(
+          IcareRequestFailure.from(error ?? IcareRequestFailure.unexpected),
+          title: '가족 연결 상태를 확인하지 못했어요',
+          onRetry: () => _perform(_loadFamily, keepFailure: true),
+          retryLabel: '가족 상태 다시 확인',
+          retryingLabel: '가족 상태 확인 중…',
+        );
+      }
+    }
+    return _ChildOverview(stage: stage, action: _stageAction(stage));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stage = _stage;
+    final canGoBack = Navigator.canPop(context);
+    final rawError = androidRecoveryEnabled ? null : error?.toString();
+    final statusMessage =
+        rawError ?? (sending ? '기록 보내는 중…' : _uploadResult?.message);
+    return Scaffold(
+      backgroundColor: Palette.paper,
+      appBar: canGoBack
+          ? AppBar(
+              backgroundColor: Palette.paper,
+              foregroundColor: Palette.ink,
+              surfaceTintColor: Colors.transparent,
+              scrolledUnderElevation: 0,
+              toolbarHeight: 48,
+            )
+          : null,
+      body: SafeArea(
+        top: !canGoBack,
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                joined ? '내 기기' : '자녀 기기 연결',
+                style: lettering(32, weight: FontWeight.w800, height: 1.2),
+              ),
             ),
             const SizedBox(height: 16),
-          ],
-          const Text('자녀 테스트 계정으로 접속해 주세요.'),
-          TextField(
-            controller: accessCode,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: '테스트 접속 코드'),
-          ),
-          FilledButton(
-            onPressed: busy || restoring
-                ? null
-                : () => _perform(() async {
-                    await widget.connection.signIn(accessCode.text.trim());
-                    accessCode.clear();
-                    await _loadFamily();
-                  }),
-            child: const Text('접속'),
-          ),
-        ] else if (!familyLoaded) ...[
-          if (androidRecoveryEnabled)
-            RecoveryNotice.forFailure(
-              IcareRequestFailure.from(error ?? IcareRequestFailure.unexpected),
-              title: '가족 연결 상태를 확인하지 못했어요',
-              onRetry: () => _perform(_loadFamily, keepFailure: true),
-              retryLabel: '가족 상태 다시 확인',
-              retryingLabel: '가족 상태 확인 중…',
-            )
-          else ...[
-            const Text('가족 연결 상태를 확인하지 못했어요.'),
-            OutlinedButton(
-              onPressed: busy ? null : () => _perform(_loadFamily),
-              child: const Text('가족 상태 다시 확인'),
+            _overview(stage),
+            _ChildUploadFeedback(
+              message: statusMessage,
+              pending: rawError == null && sending,
+              confirmed:
+                  rawError == null &&
+                  !sending &&
+                  _uploadResult?.confirmed == true,
+              failure: rawError != null,
             ),
-          ],
-        ] else if (!joined) ...[
-          const Text('부모가 발급한 가족 연결 코드를 입력해 주세요.'),
-          TextField(
-            controller: inviteCode,
-            decoration: const InputDecoration(labelText: '가족 연결 코드'),
-          ),
-          TextField(
-            controller: displayName,
-            maxLength: 30,
-            decoration: const InputDecoration(labelText: '가족에게 보여 줄 이름 (선택)'),
-          ),
-          CheckboxListTile(
-            value: consent,
-            onChanged: busy
-                ? null
-                : (value) => setState(() => consent = value ?? false),
-            title: const Text('앱 이용 통계 수집에 동의해요'),
-            subtitle: const Text('앱별 사용시간과 날짜를 수집하며 대화 내용이나 입력한 글은 수집하지 않아요.'),
-          ),
-          FilledButton(
-            onPressed: busy || !consent
-                ? null
-                : () => _perform(() async {
-                    await widget.connection.joinFamily(
-                      inviteCode.text.trim(),
-                      usageConsent: consent,
-                      displayName: displayName.text.trim(),
-                    );
-                    joined = true;
-                    inviteCode.clear();
-                  }),
-            child: const Text('가족 연결'),
-          ),
-        ] else ...[
-          const Text('가족이 연결되었어요.'),
-          if (withdrawalPending) ...[
-            const Text('수집이 중지되었어요. 서버에 동의 철회 요청을 보내야 해요.'),
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () => _perform(() => _sendWithdrawal(begin: false)),
-              child: const Text('동의 철회 요청 다시 보내기'),
-            ),
-          ] else if (consent) ...[
-            if (supportsUsage) ...[
-              const Text('최근 7일 동안 기기에서 확인된 앱 이용 통계를 보낼 수 있어요.'),
-              if (!usageAccess)
-                OutlinedButton(
-                  onPressed: busy ? null : _openUsageSettings,
-                  child: const Text('사용정보 접근 설정'),
-                )
-              else
-                FilledButton(
-                  onPressed: busy || sending ? null : _sendUsage,
-                  child: Text(sending ? '이용 기록 보내는 중…' : '이용 기록 보내기'),
+            if (_uploadFailure case final failure?
+                when !sending && !withdrawalPending)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: RecoveryNotice.forFailure(
+                  failure,
+                  title: '이용 기록을 보내지 못했어요',
                 ),
-              if (uploadMessage != null) Text(uploadMessage!),
-              if (uploadFailure case final failure?)
-                RecoveryNotice.forFailure(failure, title: '이용 기록을 보내지 못했어요'),
-            ] else if (bridge.isAndroid)
-              const Text('기기에서 사용정보 조회 상태를 확인할 수 없어요.')
-            else
-              const Text('앱 이용 기록 전송은 Android 기기에서 지원해요.'),
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () => _perform(() => _changeConsent(false)),
-              child: const Text('수집 동의 철회'),
-            ),
-          ] else ...[
-            const Text('수집 동의를 철회했어요.'),
-            const Text('다시 동의하면 앱별 사용시간과 날짜를 수집할 수 있어요.'),
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () => _perform(() => _changeConsent(true)),
-              child: const Text('수집 동의 다시 설정'),
-            ),
+              ),
+            if (error case final failure?
+                when androidRecoveryEnabled &&
+                    (widget.connection.supportId == null || familyLoaded))
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: RecoveryNotice.forFailure(
+                  IcareRequestFailure.from(failure),
+                  title: widget.connection.supportId == null
+                      ? '로그인하지 못했어요'
+                      : joined
+                      ? '요청을 처리하지 못했어요'
+                      : '가족을 연결하지 못했어요',
+                ),
+              ),
+            if (stage != _ChildStage.restoring) ...[
+              const SizedBox(height: 20),
+              if (stage == _ChildStage.signedOut) ...[
+                _accessForm(),
+                const SizedBox(height: 18),
+              ],
+              if (stage == _ChildStage.needsFamily) _familyForm(),
+              if (joined && familyLoaded) ...[
+                _deviceState(context),
+                const SizedBox(height: 18),
+              ],
+              if (stage != _ChildStage.needsFamily) _sharing(),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChildUploadFeedback extends StatelessWidget {
+  const _ChildUploadFeedback({
+    required this.message,
+    required this.pending,
+    required this.confirmed,
+    required this.failure,
+  });
+
+  final String? message;
+  final bool pending, confirmed, failure;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = message;
+    if (label == null) return const SizedBox.shrink();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final indicator = pending
+        ? reduceMotion
+              ? const Icon(
+                  Icons.schedule_rounded,
+                  size: 18,
+                  color: Palette.forest,
+                )
+              : const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Palette.forest,
+                  ),
+                )
+        : confirmed
+        ? const Icon(
+            Icons.check_circle_rounded,
+            size: 18,
+            color: Palette.forest,
+          )
+        : null;
+    final feedback = Row(
+      key: ValueKey((label, pending, confirmed, failure)),
+      children: [
+        if (indicator != null) ...[
+          ExcludeSemantics(child: indicator),
+          const SizedBox(width: 8),
         ],
-        if (error case final failure?)
-          if (!androidRecoveryEnabled)
-            Text(failure.toString())
-          else if (widget.connection.supportId == null || familyLoaded)
-            RecoveryNotice.forFailure(
-              IcareRequestFailure.from(failure),
-              title: widget.connection.supportId == null
-                  ? '로그인하지 못했어요'
-                  : joined
-                  ? '요청을 처리하지 못했어요'
-                  : '가족을 연결하지 못했어요',
+        Expanded(
+          child: Text(
+            label,
+            style: lettering(
+              14,
+              color: failure
+                  ? Theme.of(context).colorScheme.error
+                  : confirmed
+                  ? Palette.forest
+                  : Palette.muted,
             ),
+          ),
+        ),
       ],
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+      child: Semantics(
+        liveRegion: true,
+        child: reduceMotion
+            ? feedback
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                reverseDuration: const Duration(milliseconds: 100),
+                switchInCurve: Curves.easeOutCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: AlignmentDirectional.topStart,
+                  children: [
+                    for (final child in previous)
+                      ExcludeSemantics(child: child),
+                    ?current,
+                  ],
+                ),
+                child: feedback,
+              ),
+      ),
+    );
+  }
+}
+
+class _ChildOverview extends StatelessWidget {
+  const _ChildOverview({required this.stage, this.action});
+
+  final _ChildStage stage;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final warm = stage == _ChildStage.withdrawing;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: warm ? Palette.conversationPaper : Palette.mint,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedSwitcher(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              reverseDuration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 120),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: AlignmentDirectional.topStart,
+                children: [
+                  for (final child in previous) ExcludeSemantics(child: child),
+                  ?current,
+                ],
+              ),
+              child: Row(
+                key: ValueKey(stage),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      stage.icon,
+                      size: 24,
+                      color: warm ? Palette.conversationInk : Palette.forest,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            stage.title,
+                            style: lettering(
+                              20,
+                              weight: FontWeight.w800,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          stage.description,
+                          style: lettering(14, color: Palette.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (stage == _ChildStage.restoring) ...[
+              const SizedBox(height: 14),
+              const LinearProgressIndicator(semanticsLabel: '가족 상태 확인 중'),
+            ],
+            if (action case final button?) ...[
+              const SizedBox(height: 14),
+              button,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChildSection extends StatelessWidget {
+  const _ChildSection({required this.children, this.title, this.footer});
+
+  final String? title;
+  final List<Widget> children;
+  final String? footer;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (title case final heading?)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
+          child: Semantics(
+            header: true,
+            child: Text(heading, style: lettering(15, weight: FontWeight.w700)),
+          ),
+        ),
+      Material(
+        color: Palette.white,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+      if (footer case final text?)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
+          child: Text(text, style: lettering(13, color: Palette.muted)),
+        ),
+    ],
+  );
+}
+
+class _ChildDivider extends StatelessWidget {
+  const _ChildDivider();
+
+  @override
+  Widget build(BuildContext context) => const Divider(
+    height: 1,
+    thickness: 1,
+    indent: 16,
+    endIndent: 16,
+    color: Palette.line,
+  );
+}
+
+class _ChildStatusRow extends StatelessWidget {
+  const _ChildStatusRow(this.label, this.value);
+
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+    child: Semantics(
+      label: '$label, $value',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: lettering(14, weight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: lettering(14, color: Palette.muted),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
