@@ -8,13 +8,17 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode"
+	"unicode/utf8"
 )
 
 type usageRow struct {
 	ID              string           `json:"id"`
 	LocalDate       string           `json:"localDate"`
 	AppKey          string           `json:"appKey,omitempty"`
+	AppName         string           `json:"appName,omitempty"`
 	Category        string           `json:"category"`
+	CategorySource  string           `json:"categorySource,omitempty"`
 	DurationMs      *int64           `json:"durationMs"`
 	SessionCount    *int64           `json:"sessionCount"`
 	NightDurationMs *int64           `json:"nightDurationMs"`
@@ -74,6 +78,12 @@ func validateBatch(b activityBatch) bool {
 	ids := map[string]bool{}
 	keys := map[string]bool{}
 	for _, row := range b.Usage {
+		if row.CategorySource != "" && row.CategorySource != "android_os" && row.CategorySource != "unavailable" {
+			return false
+		}
+		if row.AppName != "" && (row.AppKey == "" || row.AppName != strings.TrimSpace(row.AppName) || utf8.RuneCountInString(row.AppName) > 100 || strings.IndexFunc(row.AppName, unicode.IsControl) >= 0) {
+			return false
+		}
 		_, err := time.Parse("2006-01-02", row.LocalDate)
 		if err != nil || row.LocalDate < first || row.LocalDate > last || row.ID == "" || len(row.ID) > 128 || len(row.AppKey) > 200 || row.Category == "" || len(row.Category) > 100 || row.Quality == "" || len(row.Quality) > 100 || row.DurationMs == nil || *row.DurationMs < 0 || *row.DurationMs > 86400000 || (row.SessionCount != nil && *row.SessionCount < 0) || (row.NightDurationMs != nil && (*row.NightDurationMs < 0 || *row.NightDurationMs > *row.DurationMs)) {
 			return false

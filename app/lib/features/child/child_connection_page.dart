@@ -35,7 +35,7 @@ enum _ChildStage {
   ),
   withdrawn(
     '이용 기록 공유가 꺼졌어요',
-    '다시 동의하면 앱별 사용시간과 날짜가 가족에게 보여요.',
+    '다시 동의하면 사용한 앱의 이름, 분류, 사용시간과 날짜가 가족에게 보여요.',
     Icons.shield_outlined,
   ),
   unavailable(
@@ -87,9 +87,9 @@ class ChildConnectionPage extends StatefulWidget {
 class _ChildConnectionPageState extends State<ChildConnectionPage>
     with WidgetsBindingObserver {
   static const _sharingExplanation =
-      '공유를 켜면 가족에게 앱별 사용시간과 날짜가 보여요. 대화나 입력한 글은 공유하지 않아요.';
+      '공유를 켜면 사용한 앱의 이름, 분류, 사용시간과 날짜가 가족에게 보여요. 대화나 입력한 글은 공유하지 않아요.';
   late final DeviceBridge bridge = widget.deviceBridge ?? DeviceBridge();
-  static final batchBuilder = UsageBatchBuilder(publicApps: const {});
+  static final batchBuilder = UsageBatchBuilder();
   final accessCode = TextEditingController();
   final inviteCode = TextEditingController();
   final displayName = TextEditingController();

@@ -60,7 +60,7 @@ void main() {
     );
     await ActivityCollector(
       DeviceBridge(android: true, channel: channel),
-      UsageBatchBuilder(publicApps: {}),
+      UsageBatchBuilder(),
     ).collect(
       deviceId: 'device',
       consentVersion: 'v1',
@@ -121,7 +121,7 @@ void main() {
       );
       final collector = ActivityCollector(
         DeviceBridge(android: true, channel: channel),
-        UsageBatchBuilder(publicApps: {}),
+        UsageBatchBuilder(),
       );
       final count = await collector.collect(
         deviceId: 'device',
@@ -179,7 +179,7 @@ void main() {
     );
     final collector = ActivityCollector(
       DeviceBridge(android: true, channel: channel),
-      UsageBatchBuilder(publicApps: {}),
+      UsageBatchBuilder(),
     );
     await expectLater(
       collector.collect(
@@ -225,7 +225,7 @@ void main() {
     );
     await ActivityCollector(
       DeviceBridge(android: true, channel: channel),
-      UsageBatchBuilder(publicApps: {}),
+      UsageBatchBuilder(),
     ).collect(
       deviceId: 'device',
       consentVersion: 'v1',

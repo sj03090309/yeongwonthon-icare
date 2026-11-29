@@ -783,13 +783,25 @@ class _Usage extends StatelessWidget {
       if (parsed == null) continue;
       final date = _calendarDate(parsed);
       if (date.isBefore(first) || date.isAfter(last)) continue;
-      final app = item['appKey'] as String?;
+      final app = item['appName'] as String?;
+      final category = item['category'] as String?;
       (byDay[date] ??= []).add((
         name: app?.isNotEmpty == true
             ? app!
-            : item['category'] == 'other'
-            ? '기타'
-            : item['category'] as String,
+            : const {
+                    'game': '게임',
+                    'audio': '음악·오디오',
+                    'video': '영상',
+                    'image': '사진·이미지',
+                    'social': '소셜',
+                    'news': '뉴스',
+                    'maps': '지도',
+                    'productivity': '생산성',
+                    'accessibility': '접근성',
+                    'other': '기타',
+                  }[category] ??
+                  category ??
+                  '기타',
         durationMs: item['durationMs'] as int?,
       ));
     }
