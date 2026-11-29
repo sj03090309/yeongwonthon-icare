@@ -6,11 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import '../parent_home/design.dart';
 
 class AuthStepProgress extends StatelessWidget {
-  const AuthStepProgress({super.key, required this.step});
+  const AuthStepProgress({
+    super.key,
+    required this.step,
+    required this.labels,
+    required this.complete,
+  });
 
   final int step;
-
-  static const _labels = ['이메일', '인증', '비밀번호', '완료'];
+  final List<String> labels;
+  final bool complete;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +28,7 @@ class AuthStepProgress extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final trackInset = constraints.maxWidth / (_labels.length * 2);
+        final trackInset = constraints.maxWidth / (labels.length * 2);
         return Stack(
           children: [
             Positioned(
@@ -37,7 +42,7 @@ class AuthStepProgress extends StatelessWidget {
                   child: ColoredBox(
                     color: colors.line,
                     child: TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: step / (_labels.length - 1)),
+                      tween: Tween(begin: 0, end: step / (labels.length - 1)),
                       duration: reduceMotion
                           ? Duration.zero
                           : const Duration(milliseconds: 430),
@@ -55,13 +60,13 @@ class AuthStepProgress extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (var index = 0; index < _labels.length; index++)
+                for (var index = 0; index < labels.length; index++)
                   Expanded(
                     child: _ProgressStep(
                       number: index + 1,
-                      label: _labels[index],
-                      done: index < step || step == _labels.length - 1,
-                      current: index == step && step < _labels.length - 1,
+                      label: labels[index],
+                      done: index < step || complete,
+                      current: index == step && !complete,
                       diameter: diameter,
                       reduceMotion: reduceMotion,
                     ),

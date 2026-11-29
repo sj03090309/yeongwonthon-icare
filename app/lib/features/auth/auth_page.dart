@@ -9,23 +9,24 @@ enum _Screen {
   email,
   code,
   password,
+  confirmation,
   registered,
   loginPreview,
-  child;
-
-  int? get signupStep => switch (this) {
-    email => 0,
-    code => 1,
-    password => 2,
-    registered => 3,
-    _ => null,
-  };
+  child,
 }
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key, this.onLogin, this.onOpenChild});
+  const AuthPage({
+    super.key,
+    this.onLogin,
+    this.onSignup,
+    this.onResendSignup,
+    this.onOpenChild,
+  });
 
   final Future<String?> Function(String email, String password)? onLogin;
+  final Future<String?> Function(String email, String password)? onSignup;
+  final Future<String?> Function(String email)? onResendSignup;
   final VoidCallback? onOpenChild;
 
   @override
@@ -53,13 +54,17 @@ class _AuthPageState extends State<AuthPage> {
   final _codeFocus = FocusNode();
 
   var _screen = _Screen.login;
-  String? _emailForCode;
+  var _signupEmail = '';
   String? _error;
   var _codeVerified = false;
   var _showLoginPassword = false;
   var _showNewPassword = false;
   var _childCodePreviewed = false;
   var _submittingLogin = false;
+  var _submittingSignup = false;
+  var _resentSignup = false;
+
+  bool get _liveSignup => widget.onSignup != null;
 
   void _show(_Screen screen) {
     FocusScope.of(context).unfocus();
@@ -76,16 +81,18 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   void _back() {
+    if (_submittingSignup) return;
     switch (_screen) {
       case _Screen.code:
         _show(_Screen.email);
       case _Screen.password:
-        _show(_Screen.code);
+        _show(_liveSignup ? _Screen.email : _Screen.code);
       case _Screen.child:
         _childCode.clear();
         _childCodePreviewed = false;
         _show(_Screen.login);
       case _Screen.email:
+      case _Screen.confirmation:
       case _Screen.registered:
       case _Screen.loginPreview:
         _show(_Screen.login);
@@ -133,20 +140,20 @@ class _AuthPageState extends State<AuthPage> {
     });
   }
 
-  void _requestCode() {
+  void _continueSignup() {
     final address = _email.text.trim();
     if (!_emailPattern.hasMatch(address)) {
       _fail('이메일 주소를 확인해 주세요.');
       return;
     }
-    if (_emailForCode != address) {
-      _emailForCode = address;
+    if (_signupEmail != address) {
+      _signupEmail = address;
       _code.clear();
       _codeVerified = false;
       _password.clear();
       _showNewPassword = false;
     }
-    _show(_Screen.code);
+    _show(_liveSignup ? _Screen.password : _Screen.code);
   }
 
   void _verifyCode() {
@@ -170,18 +177,57 @@ class _AuthPageState extends State<AuthPage> {
     });
   }
 
-  void _register() {
+  Future<void> _register() async {
+    if (_submittingSignup) return;
     if (authPasswordScore(_password.text) < 4) {
       _fail('위의 비밀번호 조건을 모두 채워 주세요.');
+      return;
+    }
+    final signup = widget.onSignup;
+    if (signup != null) {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _submittingSignup = true;
+        _error = null;
+      });
+      final error = await signup(_signupEmail, _password.text);
+      if (!mounted) return;
+      setState(() {
+        _submittingSignup = false;
+        _error = error;
+      });
+      if (error != null) return;
+      _password.clear();
+      _showNewPassword = false;
+      _resentSignup = false;
+      _loginEmail.text = _signupEmail;
+      _show(_Screen.confirmation);
       return;
     }
     _email.clear();
     _code.clear();
     _password.clear();
-    _emailForCode = null;
+    _signupEmail = '';
     _codeVerified = false;
     _showNewPassword = false;
     _show(_Screen.registered);
+  }
+
+  Future<void> _resendSignup() async {
+    final resend = widget.onResendSignup;
+    if (_submittingSignup || resend == null) return;
+    setState(() {
+      _submittingSignup = true;
+      _resentSignup = false;
+      _error = null;
+    });
+    final error = await resend(_signupEmail);
+    if (!mounted) return;
+    setState(() {
+      _submittingSignup = false;
+      _error = error;
+      _resentSignup = error == null;
+    });
   }
 
   @override
@@ -206,7 +252,9 @@ class _AuthPageState extends State<AuthPage> {
     VoidCallback? togglePassword,
     VoidCallback? submit,
     ValueChanged<String>? onChanged,
+    bool enabled = true,
   }) => TextField(
+    enabled: enabled,
     controller: controller,
     keyboardType: keyboard,
     textInputAction: submit == null
@@ -377,18 +425,20 @@ class _AuthPageState extends State<AuthPage> {
         label: '이메일',
         hint: '이메일 주소',
         keyboard: TextInputType.emailAddress,
-        submit: _requestCode,
+        submit: _continueSignup,
       ),
-      actionLabel: '인증 코드 받기',
-      action: _requestCode,
-      example: _link('예시 이메일 입력', () {
-        _email.text = _exampleEmail;
-        _clearError();
-      }, example: true),
+      actionLabel: _liveSignup ? '다음' : '인증 코드 받기',
+      action: _continueSignup,
+      example: _liveSignup
+          ? null
+          : _link('예시 이메일 입력', () {
+              _email.text = _exampleEmail;
+              _clearError();
+            }, example: true),
     ),
     _Screen.code => _panel(
       title: '이메일을 확인해요',
-      detail: '${_emailForCode ?? ''}의 예시 인증번호를 입력해 주세요.',
+      detail: '$_signupEmail 주소의 예시 인증번호를 입력해 주세요.',
       content: AuthOtpField(
         controller: _code,
         focusNode: _codeFocus,
@@ -407,7 +457,7 @@ class _AuthPageState extends State<AuthPage> {
     ),
     _Screen.password => _panel(
       title: '비밀번호를 만들어요',
-      detail: '로그인에 사용할 비밀번호를 입력해 보세요.',
+      detail: '로그인에 사용할 비밀번호를 입력해 주세요.',
       content: Column(
         children: [
           _field(
@@ -415,6 +465,7 @@ class _AuthPageState extends State<AuthPage> {
             label: '새 비밀번호',
             hint: '비밀번호 입력',
             passwordVisible: _showNewPassword,
+            enabled: !_submittingSignup,
             togglePassword: () =>
                 setState(() => _showNewPassword = !_showNewPassword),
             submit: _register,
@@ -427,12 +478,32 @@ class _AuthPageState extends State<AuthPage> {
           ),
         ],
       ),
-      actionLabel: '회원가입 완료',
-      action: _register,
-      example: _link('예시 비밀번호 입력', () {
-        _password.text = _examplePassword;
-        _clearError();
-      }, example: true),
+      actionLabel: _liveSignup
+          ? (_submittingSignup ? '메일 요청 중…' : '인증 메일 받기')
+          : '회원가입 완료',
+      action: _submittingSignup ? null : _register,
+      example: _liveSignup
+          ? null
+          : _link('예시 비밀번호 입력', () {
+              _password.text = _examplePassword;
+              _clearError();
+            }, example: true),
+    ),
+    _Screen.confirmation => _panel(
+      title: '이메일을 확인해요',
+      detail:
+          '$_signupEmail 주소로 받은 메일에서 인증 링크를 열어 주세요. 이미 인증했다면 앱에서 로그인할 수 있어요.',
+      content: _resentSignup
+          ? Semantics(liveRegion: true, child: const Text('인증 메일 재발송을 요청했어요.'))
+          : null,
+      actionLabel: '로그인으로 돌아가기',
+      action: _submittingSignup ? null : _back,
+      example: widget.onResendSignup == null
+          ? null
+          : _link(
+              _submittingSignup ? '메일 요청 중…' : '인증 메일 다시 보내기',
+              _submittingSignup ? null : _resendSignup,
+            ),
     ),
     _Screen.registered => _panel(
       title: '가입 흐름을 완료했어요',
@@ -487,7 +558,7 @@ class _AuthPageState extends State<AuthPage> {
     required String detail,
     Widget? content,
     required String actionLabel,
-    required VoidCallback action,
+    required VoidCallback? action,
     Widget? example,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -507,7 +578,14 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final signupStep = _screen.signupStep;
+    final signupStep = switch (_screen) {
+      _Screen.email => 0,
+      _Screen.code => 1,
+      _Screen.password => _liveSignup ? 1 : 2,
+      _Screen.confirmation => 2,
+      _Screen.registered => 3,
+      _ => null,
+    };
     final showBack = _screen != _Screen.login;
 
     return PopScope(
@@ -537,7 +615,13 @@ class _AuthPageState extends State<AuthPage> {
                     ),
                   if (signupStep != null) ...[
                     const SizedBox(height: 14),
-                    AuthStepProgress(step: signupStep),
+                    AuthStepProgress(
+                      step: signupStep,
+                      labels: _liveSignup
+                          ? const ['이메일', '비밀번호', '이메일 인증']
+                          : const ['이메일', '인증', '비밀번호', '완료'],
+                      complete: _screen == _Screen.registered,
+                    ),
                     const SizedBox(height: 32),
                   ] else if (showBack)
                     const SizedBox(height: 24),

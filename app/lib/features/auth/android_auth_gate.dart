@@ -23,6 +23,17 @@ _AccountRole? _roleOf(User? user) => switch (user?.appMetadata['role']) {
 class AndroidAuthGate extends StatefulWidget {
   const AndroidAuthGate({super.key, required this.auth});
 
+  static final _signupRedirect = Uri(
+    scheme: 'kr.icare.icare-home',
+    host: 'auth-confirmed',
+  );
+
+  static bool isSignupCallback(Uri uri) =>
+      uri.scheme == _signupRedirect.scheme &&
+      uri.authority == _signupRedirect.authority &&
+      uri.path == _signupRedirect.path &&
+      uri.queryParameters['code']?.isNotEmpty == true;
+
   final GoTrueClient auth;
 
   @override
@@ -65,6 +76,7 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
     switch (state.event) {
       case AuthChangeEvent.signedOut:
         _showUser(null);
+      case AuthChangeEvent.signedIn:
       case AuthChangeEvent.tokenRefreshed:
       case AuthChangeEvent.userUpdated:
         final session = state.session;
@@ -96,19 +108,7 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
         email: email,
         password: password,
       );
-      if (!mounted) return null;
-      final session = response.session;
-      if (session == null ||
-          session.accessToken != widget.auth.currentSession?.accessToken) {
-        return '로그인 세션을 시작하지 못했어요. 다시 시도해 주세요.';
-      }
-      final user = response.user;
-      if (_roleOf(user) == null) {
-        await _clearSession();
-        return '이 계정의 앱 권한이 설정되어 있지 않아요.';
-      }
-      _showUser(user);
-      return null;
+      return await _finishSignIn(response);
     } on AuthException catch (error) {
       return switch (error.code) {
         'invalid_credentials' => '이메일 또는 비밀번호를 확인해 주세요.',
@@ -120,6 +120,63 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
       return '서버에 연결하지 못했어요. 연결 상태를 확인해 주세요.';
     }
   }
+
+  Future<String?> _finishSignIn(AuthResponse response) async {
+    if (!mounted) return null;
+    final session = response.session;
+    if (session == null ||
+        session.accessToken != widget.auth.currentSession?.accessToken) {
+      return '로그인 세션을 시작하지 못했어요. 다시 시도해 주세요.';
+    }
+    final user = session.user;
+    if (_roleOf(user) == null) {
+      await _clearSession();
+      return '이 계정의 앱 권한이 설정되어 있지 않아요.';
+    }
+    _showUser(user);
+    return null;
+  }
+
+  Future<String?> _signup(String email, String password) async {
+    try {
+      final response = await widget.auth.signUp(
+        email: email,
+        password: password,
+        emailRedirectTo: AndroidAuthGate._signupRedirect.toString(),
+      );
+      if (response.session != null) return await _finishSignIn(response);
+      return null;
+    } on AuthException catch (error) {
+      return _signupError(error);
+    } on Exception {
+      return '서버에 연결하지 못했어요. 연결 상태를 확인해 주세요.';
+    }
+  }
+
+  Future<String?> _resendSignup(String email) async {
+    try {
+      await widget.auth.resend(
+        email: email,
+        type: OtpType.signup,
+        emailRedirectTo: AndroidAuthGate._signupRedirect.toString(),
+      );
+      return null;
+    } on AuthException catch (error) {
+      return _signupError(error);
+    } on Exception {
+      return '서버에 연결하지 못했어요. 연결 상태를 확인해 주세요.';
+    }
+  }
+
+  String _signupError(AuthException error) => switch (error.code) {
+    'email_address_not_authorized' => '현재 프로젝트 팀에 등록된 이메일로 가입할 수 있어요.',
+    'email_address_invalid' => '사용할 수 있는 이메일 주소를 입력해 주세요.',
+    'weak_password' => '다른 비밀번호를 입력해 주세요.',
+    'signup_disabled' || 'email_provider_disabled' => '현재 이메일 회원가입이 닫혀 있어요.',
+    'over_email_send_rate_limit' ||
+    'over_request_rate_limit' => '잠시 후 인증 메일을 다시 요청해 주세요.',
+    _ => '인증 메일을 요청하지 못했어요. 이메일을 확인한 뒤 다시 시도해 주세요.',
+  };
 
   Future<void> _clearSession() async {
     try {
@@ -167,7 +224,12 @@ class _AndroidAuthGateState extends State<AndroidAuthGate> {
       );
     }
     if (user == null || role == null) {
-      return AuthPage(onLogin: _login, onOpenChild: _openChild);
+      return AuthPage(
+        onLogin: _login,
+        onSignup: _signup,
+        onResendSignup: _resendSignup,
+        onOpenChild: _openChild,
+      );
     }
 
     final isAdmin = role == _AccountRole.admin;
