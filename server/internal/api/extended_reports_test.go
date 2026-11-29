@@ -89,3 +89,29 @@ func TestExtendedComparisonRequiresCompleteComparablePeriods(t *testing.T) {
 		t.Fatal("missing date treated as zero")
 	}
 }
+
+func TestExtendedReportRecommendationsUseObservedEvidence(t *testing.T) {
+	s, err := New(Config{DatabasePath: t.TempDir() + "/db", DemoCode: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	parent, childID, child := testFamily(t, s)
+	if w := billingPOST(s, "demo-checkout", parent, `{"planId":"blue"}`, "recommendations"); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := postJSON(t, s, "/v1/activity/batches", child, sampleBatch("recommendation", 1000)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	day := sampleBatchEnd.Format("2006-01-02")
+	w := callJSON(t, s, http.MethodGet, "/v1/children/"+childID+"/reports/extended?source=synthetic&period=weekly&end="+day, parent, nil)
+	var body struct {
+		Recommendations []struct {
+			Message     string   `json:"message"`
+			EvidenceIDs []string `json:"evidenceIds"`
+		} `json:"recommendations"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 || len(body.Recommendations) == 0 || body.Recommendations[0].Message == "" || len(body.Recommendations[0].EvidenceIDs) == 0 {
+		t.Fatalf("recommendations: %d %s (%v)", w.Code, w.Body, err)
+	}
+}
