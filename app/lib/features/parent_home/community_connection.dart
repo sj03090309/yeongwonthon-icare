@@ -13,6 +13,7 @@ import '../../platform/collection_bridge.dart';
 import '../../platform/device_bridge.dart';
 import '../billing/billing_data.dart';
 import '../billing/billing_page.dart';
+import '../child/family_link_qr.dart';
 import 'account_settings_page.dart';
 import 'community_post_page.dart';
 import 'design.dart';
@@ -28,8 +29,10 @@ class CommunityConnection extends ChangeNotifier {
     http.Client? client,
     this.sessionStore,
     this.role = 'parent',
+    this.childEnrollmentEnabled = false,
     ChildCollectionControl? collectionControl,
   }) : assert(role == 'parent' || role == 'child'),
+       assert(!childEnrollmentEnabled || role == 'child'),
        base = Uri.base.resolve(baseUrl),
        collectionControl =
            collectionControl ??
@@ -52,6 +55,7 @@ class CommunityConnection extends ChangeNotifier {
   final http.Client _client;
   final SessionStore? sessionStore;
   final String role;
+  final bool childEnrollmentEnabled;
   final ChildCollectionControl? collectionControl;
   String _deviceKey = _testDeviceKey();
   String? _token, supportId;
@@ -215,6 +219,75 @@ class CommunityConnection extends ChangeNotifier {
     return result;
   }
 
+  Future<void> enrollChild(
+    String code, {
+    required bool usageConsent,
+    String displayName = '',
+  }) {
+    if (!childEnrollmentEnabled) {
+      return Future.error(const IcareRequestFailure('이 기기의 연결을 시작할 수 없어요.'));
+    }
+    return _signIn ??= _enrollChild(
+      code,
+      usageConsent,
+      displayName,
+    ).whenComplete(() => _signIn = null);
+  }
+
+  Future<void> _enrollChild(
+    String code,
+    bool usageConsent,
+    String displayName,
+  ) async {
+    await _restoration;
+    if (_closed) return;
+    final store = sessionStore;
+    if (store == null) {
+      throw const IcareRequestFailure('기기에 연결 정보를 저장할 수 없어요.');
+    }
+    // Persist the device key first so recovery works if the server joins
+    // the family and the response is lost before we can save the session.
+    await store.write(jsonEncode({'device': _deviceKey}));
+    if (_closed) return;
+    await _acceptChildSession(
+      await _request(
+        'sessions/child',
+        body: {
+          'device_credential': _deviceKey,
+          'code': code,
+          'consentVersion': 'v1',
+          'scopes': usageConsent ? ['usage'] : <String>[],
+          if (displayName.isNotEmpty) 'displayName': displayName,
+        },
+      ),
+    );
+  }
+
+  Future<void> _restoreChildSession() async {
+    try {
+      await _acceptChildSession(
+        await _request(
+          'sessions/child',
+          body: {'device_credential': _deviceKey},
+        ),
+      );
+    } on IcareRequestFailure catch (error) {
+      if (error.statusCode != 404) rethrow;
+    }
+  }
+
+  Future<void> _acceptChildSession(_Json result) {
+    if (result
+        case {
+          'token': final String token,
+          'user': {'id': final String id, 'role': 'child'},
+        }
+        when token.isNotEmpty && id.isNotEmpty) {
+      return _commitSession(result);
+    }
+    throw IcareRequestFailure.unexpected;
+  }
+
   Future<void> _syncCollection(
     Map<String, dynamic> profile, {
     int? generation,
@@ -250,14 +323,27 @@ class CommunityConnection extends ChangeNotifier {
       if (stored == null || _closed) return;
       final saved = jsonDecode(stored) as Map<String, dynamic>;
       final device = saved['device'];
-      if (device is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(device)) {
+      final savedDevice =
+          device is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(device);
+      if (savedDevice) {
         _deviceKey = device;
       }
       final token = saved['token'];
-      if (token is! String || token.isEmpty) return;
+      final restoreChild = childEnrollmentEnabled && savedDevice;
+      if (token is! String || token.isEmpty) {
+        if (restoreChild) await _restoreChildSession();
+        return;
+      }
       _token = token;
       final generation = collectionControl?.generation;
-      final me = await _request('me');
+      final _Json me;
+      try {
+        me = await _request('me');
+      } on IcareRequestFailure catch (error) {
+        if (!restoreChild || error.statusCode != 401) rethrow;
+        if (!_closed) await _restoreChildSession();
+        return;
+      }
       if (_closed) return;
       if (me['role'] != role || me['id'] is! String) {
         _token = null;
@@ -337,11 +423,15 @@ class CommunityConnection extends ChangeNotifier {
     }
     if (reply.statusCode == 401 &&
         upstreamToken == null &&
-        path != 'sessions/demo') {
+        path != 'sessions/demo' &&
+        path != 'sessions/child') {
       if (!_closed && session == _token) {
         _token = null;
         supportId = null;
         _billing?.setSession(null);
+        if (childEnrollmentEnabled) {
+          _restoreFailure = const IcareRequestFailure('기기 연결을 다시 확인해 주세요.');
+        }
         if (sessionStore != null) {
           try {
             await sessionStore!.write(jsonEncode({'device': _deviceKey}));
@@ -349,8 +439,10 @@ class CommunityConnection extends ChangeNotifier {
         }
         notifyListeners();
       }
-      throw const IcareRequestFailure(
-        '세션이 만료되었어요. 내 정보에서 다시 로그인하세요.',
+      throw IcareRequestFailure(
+        childEnrollmentEnabled
+            ? '세션이 만료되었어요. 기기 연결을 다시 확인해 주세요.'
+            : '세션이 만료되었어요. 내 정보에서 다시 로그인하세요.',
         statusCode: 401,
       );
     }
@@ -362,6 +454,8 @@ class CommunityConnection extends ChangeNotifier {
         );
       }
       final message = switch (reply.statusCode) {
+        400 || 422 when path == 'sessions/child' || path == 'families/join' =>
+          '가족 연결 코드와 입력 내용을 확인해 주세요.',
         400 || 422 when body != null && path == 'posts' => '제목과 내용을 확인해 주세요.',
         400 || 422 when body != null && path.endsWith('/comments') =>
           '댓글 내용을 확인해 주세요.',
@@ -369,6 +463,8 @@ class CommunityConnection extends ChangeNotifier {
         401 => '테스트 접속 코드를 확인해 주세요.',
         403 => '이 계정으로 현재 이용할 수 없어요.',
         404 => '요청한 내용을 찾을 수 없어요.',
+        409 when path == 'sessions/child' || path == 'families/join' =>
+          '가족 연결 코드가 만료됐거나 이미 사용되었어요. 새 코드를 받아 주세요.',
         409
             when body != null &&
                 (path == 'posts' || path.endsWith('/comments')) =>
@@ -571,30 +667,37 @@ class _ParentAccountState extends State<ParentAccount> {
     try {
       final result = await widget.connection.invite();
       if (!mounted || widget.connection.supportId == null) return;
+      final inviteCode = result['code'] as String;
       final expiry = DateTime.parse(result['expiresAt'] as String).toLocal();
       final time =
           '${expiry.hour.toString().padLeft(2, '0')}:${expiry.minute.toString().padLeft(2, '0')}';
       final instructions = _isIOS
           ? '자녀의 Android 기기에서 이 코드를 입력하세요.'
+          : familyLinkQrAvailable
+          ? '자녀 기기에서 QR을 스캔하거나 이 코드를 입력하세요.'
           : '자녀 기기에서 이 코드를 입력하세요.';
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('자녀 연결 코드'),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('$instructions $time까지 사용할 수 있어요.'),
               const SizedBox(height: 12),
-              SelectableText(result['code'] as String),
+              if (familyLinkQrAvailable) ...[
+                Center(child: FamilyLinkQr(inviteCode)),
+                const SizedBox(height: 12),
+              ],
+              SelectableText(inviteCode),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Clipboard.setData(
-                ClipboardData(text: result['code'] as String),
-              ),
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: inviteCode)),
               child: const Text('코드 복사'),
             ),
             TextButton(

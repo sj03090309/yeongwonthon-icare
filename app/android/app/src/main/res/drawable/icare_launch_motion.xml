@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/icare_launch_mark">
+    <target android:name="reply">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:propertyName="translateX"
+                    android:valueFrom="-4"
+                    android:valueTo="0"
+                    android:duration="480"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:propertyName="translateY"
+                    android:valueFrom="7"
+                    android:valueTo="0"
+                    android:duration="480"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="conversation">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:propertyName="translateY"
+                    android:valueFrom="4"
+                    android:valueTo="0"
+                    android:duration="420"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.91"
+                    android:valueTo="1"
+                    android:duration="420"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.95"
+                    android:valueTo="1"
+                    android:duration="420"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="typing">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="fillAlpha"
+                android:valueFrom="0.3"
+                android:valueTo="1"
+                android:duration="540"
+                android:interpolator="@android:interpolator/decelerate_quad"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

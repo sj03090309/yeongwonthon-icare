@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@style/LaunchBaseTheme">
+        <item name="android:windowBackground">@color/icare_launch_surface</item>
+        <item name="android:windowSplashScreenBackground">@color/icare_launch_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/icare_launch_motion</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/icare_launch_icon_well</item>
+        <item name="android:windowSplashScreenAnimationDuration">540</item>
+    </style>
+</resources>

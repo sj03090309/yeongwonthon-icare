@@ -20,7 +20,129 @@ class SavedSession implements SessionStore {
   Future<void> clear() async {}
 }
 
+class EnrollmentSessionStore implements SessionStore {
+  EnrollmentSessionStore([this.data]);
+
+  String? data;
+
+  @override
+  Future<String?> read() async => data;
+
+  @override
+  Future<void> write(String data) async => this.data = data;
+
+  @override
+  Future<void> clear() async => data = null;
+}
+
 void main() {
+  testWidgets('fresh Android child enrolls after code entry and consent', (
+    tester,
+  ) async {
+    final store = EnrollmentSessionStore();
+    final paths = <String>[];
+    final connection = CommunityConnection(
+      'https://example.test',
+      role: 'child',
+      childEnrollmentEnabled: true,
+      sessionStore: store,
+      client: MockClient((request) async {
+        paths.add(request.url.path);
+        if (request.url.path == '/v1/sessions/child') {
+          expect(request.method, 'POST');
+          final savedDevice = jsonDecode(store.data!)['device'];
+          expect(savedDevice, matches(RegExp(r'^[0-9a-f]{64}$')));
+          expect(jsonDecode(request.body), {
+            'device_credential': savedDevice,
+            'code': 'ABC123',
+            'consentVersion': 'v1',
+            'scopes': ['usage'],
+            'displayName': '하린',
+          });
+          return http.Response(
+            '{"token":"enrolled","user":{"id":"child","role":"child"}}',
+            200,
+          );
+        }
+        expect(request.url.path, '/v1/me');
+        expect(request.headers['authorization'], 'Bearer enrolled');
+        return http.Response(
+          '{"id":"child","role":"child","family":{"id":"family"},"scopes":["usage"]}',
+          200,
+        );
+      }),
+    );
+    addTearDown(connection.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChildConnectionPage(
+          connection: connection,
+          deviceBridge: DeviceBridge(android: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('테스트 접속 코드'), findsNothing);
+    expect(find.text('가족 연결 코드'), findsOneWidget);
+    expect(find.text('QR 코드로 입력'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'ABC123');
+    await tester.enterText(find.byType(TextField).last, '하린');
+    final connectButton = find.widgetWithText(FilledButton, '가족 연결');
+    expect(tester.widget<FilledButton>(connectButton).onPressed, isNull);
+    expect(paths, isEmpty);
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(connectButton);
+    await tester.tap(connectButton);
+    await tester.pumpAndSettle();
+    expect(paths, ['/v1/sessions/child', '/v1/me']);
+    expect(find.text('연결됨'), findsOneWidget);
+    expect(jsonDecode(store.data!), containsPair('token', 'enrolled'));
+    expect(jsonDecode(store.data!), containsPair('id', 'child'));
+  });
+
+  test(
+    'an expired child session is renewed with the saved device key',
+    () async {
+      final device = 'a' * 64;
+      final store = EnrollmentSessionStore(
+        jsonEncode({'token': 'expired', 'id': 'child', 'device': device}),
+      );
+      final paths = <String>[];
+      final connection = CommunityConnection(
+        'https://example.test',
+        role: 'child',
+        childEnrollmentEnabled: true,
+        sessionStore: store,
+        client: MockClient((request) async {
+          paths.add(request.url.path);
+          if (request.url.path == '/v1/me') {
+            expect(request.headers['authorization'], 'Bearer expired');
+            return http.Response('{}', 401);
+          }
+          expect(request.url.path, '/v1/sessions/child');
+          expect(request.headers['authorization'], isNull);
+          expect(jsonDecode(request.body), {'device_credential': device});
+          return http.Response(
+            '{"token":"renewed","user":{"id":"child","role":"child"}}',
+            200,
+          );
+        }),
+      );
+      addTearDown(connection.dispose);
+      await connection.restore();
+      expect(paths, ['/v1/me', '/v1/sessions/child']);
+      expect(connection.supportId, 'child');
+      expect(connection.restoreFailure, isNull);
+      expect(jsonDecode(store.data!), {
+        'token': 'renewed',
+        'id': 'child',
+        'device': device,
+      });
+    },
+  );
+
   testWidgets('restored session can retry a failed family lookup', (
     tester,
   ) async {

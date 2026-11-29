@@ -10,6 +10,8 @@ import '../parent_home/community_connection.dart';
 import '../parent_home/design.dart';
 import '../parent_home/recovery_notice.dart';
 import '../parent_home/request_failure.dart';
+import '../parent_home/session_store.dart';
+import 'family_link_qr.dart';
 
 enum _ChildStage {
   restoring('기기 상태를 확인하고 있어요', '가족 연결과 공유 설정을 불러오는 중이에요.', Icons.sync_rounded),
@@ -79,6 +81,26 @@ class ChildConnectionPage extends StatefulWidget {
   final CommunityConnection connection;
   final bool disposeConnection;
   final DeviceBridge? deviceBridge;
+
+  static Future<void> open(BuildContext context, {required String apiBase}) {
+    if (ModalRoute.of(context)?.isCurrent == false) return Future.value();
+    final connection = CommunityConnection(
+      apiBase,
+      role: 'child',
+      childEnrollmentEnabled: familyLinkQrAvailable,
+      sessionStore: familyLinkQrAvailable
+          ? SecureSessionStore('$apiBase#child')
+          : null,
+    );
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ChildConnectionPage(
+          connection: connection,
+          disposeConnection: true,
+        ),
+      ),
+    );
+  }
 
   @override
   State<ChildConnectionPage> createState() => _ChildConnectionPageState();
@@ -426,7 +448,14 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
         (!androidRecoveryEnabled || widget.connection.restoreFailure == null)) {
       return _ChildStage.restoring;
     }
-    if (widget.connection.supportId == null) return _ChildStage.signedOut;
+    if (widget.connection.supportId == null) {
+      if (!widget.connection.childEnrollmentEnabled) {
+        return _ChildStage.signedOut;
+      }
+      return widget.connection.restoreFailure == null
+          ? _ChildStage.needsFamily
+          : _ChildStage.needsRetry;
+    }
     if (!familyLoaded) return _ChildStage.needsRetry;
     if (!joined) return _ChildStage.needsFamily;
     if (withdrawalPending) return _ChildStage.withdrawing;
@@ -452,15 +481,41 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   }
 
   Future<void> _joinFamily() => _perform(() async {
-    await widget.connection.joinFamily(
-      inviteCode.text.trim(),
-      usageConsent: consent,
-      displayName: displayName.text.trim(),
-    );
-    joined = true;
+    final code = inviteCode.text.trim();
+    if (code.isEmpty) throw const IcareRequestFailure('가족 연결 코드를 입력해 주세요.');
+    final name = displayName.text.trim();
+    final connection = widget.connection;
+    if (connection.childEnrollmentEnabled && connection.supportId == null) {
+      await connection.enrollChild(
+        code,
+        usageConsent: consent,
+        displayName: name,
+      );
+      if (!mounted) return;
+      await _loadFamily();
+    } else {
+      await connection.joinFamily(
+        code,
+        usageConsent: consent,
+        displayName: name,
+      );
+      joined = true;
+    }
+    if (!mounted) return;
     inviteCode.clear();
     displayName.clear();
   });
+
+  Future<void> _scanFamilyQr() async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const FamilyLinkQrScanner()),
+    );
+    if (mounted && code != null && _stage == _ChildStage.needsFamily) {
+      inviteCode.text = code;
+    }
+  }
 
   Widget _actionButton(
     String label,
@@ -558,6 +613,15 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Widget _familyForm() => _ChildSection(
     children: [
       _input('가족 연결 코드', inviteCode, inputAction: TextInputAction.next),
+      if (familyLinkQrAvailable)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: _actionButton(
+            'QR 코드로 입력',
+            busy ? null : _scanFamilyQr,
+            secondary: true,
+          ),
+        ),
       const _ChildDivider(),
       _input('가족에게 보여 줄 이름 (선택)', displayName, maxLength: 30),
       const _ChildDivider(),
@@ -643,7 +707,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
   Widget _overview(_ChildStage stage) {
     if (androidRecoveryEnabled) {
       if (widget.connection.restoreFailure case final failure?
-          when stage == _ChildStage.signedOut) {
+          when widget.connection.supportId == null) {
         return RecoveryNotice.forFailure(
           failure,
           title: '연결된 계정을 확인하지 못했어요',
@@ -721,7 +785,7 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
                 padding: const EdgeInsets.only(top: 12),
                 child: RecoveryNotice.forFailure(
                   IcareRequestFailure.from(failure),
-                  title: widget.connection.supportId == null
+                  title: stage == _ChildStage.signedOut
                       ? '로그인하지 못했어요'
                       : joined
                       ? '요청을 처리하지 못했어요'
