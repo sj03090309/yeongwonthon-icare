@@ -8,11 +8,14 @@ import (
 )
 
 type extendedTopic struct {
-	Keyword     string   `json:"keyword"`
-	Category    string   `json:"category"`
-	DurationMs  int64    `json:"durationMs"`
-	Days        int      `json:"days"`
-	EvidenceIDs []string `json:"evidenceIds"`
+	Keyword      string        `json:"keyword"`
+	Category     string        `json:"category"`
+	DurationMs   int64         `json:"durationMs"`
+	Days         int           `json:"days"`
+	EvidenceIDs  []string      `json:"evidenceIds"`
+	Daily        []topicDay    `json:"daily"`
+	Apps         []observedApp `json:"apps"`
+	SessionCount *int64        `json:"sessionCount"`
 }
 
 type periodObservation struct {
@@ -97,11 +100,28 @@ type topicChange struct {
 }
 
 type periodComparison struct {
+	CurrentFrom          string        `json:"currentFrom"`
+	CurrentTo            string        `json:"currentTo"`
 	PreviousFrom         string        `json:"previousFrom"`
 	PreviousTo           string        `json:"previousTo"`
 	PreviousDurationMs   int64         `json:"previousDurationMs"`
 	DurationDifferenceMs int64         `json:"durationDifferenceMs"`
 	TopicChanges         []topicChange `json:"topicChanges"`
+}
+
+func completedComparisonEnd(requested time.Time, zone string, now time.Time) (time.Time, bool) {
+	location, err := time.LoadLocation(zone)
+	if zone == "" || err != nil {
+		return time.Time{}, false
+	}
+	today, _ := time.Parse("2006-01-02", now.In(location).Format("2006-01-02"))
+	if requested.After(today) {
+		return time.Time{}, false
+	}
+	if requested.Equal(today) {
+		return requested.AddDate(0, 0, -1), true
+	}
+	return requested, true
 }
 
 func comparePeriods(current, previous periodObservation, days int, previousFrom, previousTo time.Time) *periodComparison {
@@ -191,21 +211,40 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := end.AddDate(0, 0, 1-days)
-	previousFrom := from.AddDate(0, 0, -days)
-	previousEnd := from.AddDate(0, 0, -1)
 	date := func(t time.Time) string { return t.Format("2006-01-02") }
 	currentRows, err := loadRows(tx, r, child, source, date(from), date(end))
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR")
 		return
 	}
-	previousRows, err := loadRows(tx, r, child, source, date(previousFrom), date(previousEnd))
-	if err != nil {
-		writeError(w, 500, "INTERNAL_ERROR")
-		return
+	current := observePeriod(currentRows)
+	detail := buildExtendedDetail(currentRows, from, days)
+	for i := range current.Topics {
+		current.Topics[i].Daily = detail.Topics[i].Daily
+		current.Topics[i].Apps = detail.Topics[i].Apps
+		current.Topics[i].SessionCount = detail.Topics[i].SessionCount
 	}
-	current, previous := observePeriod(currentRows), observePeriod(previousRows)
-	comparison := comparePeriods(current, previous, days, previousFrom, previousEnd)
+	var comparison *periodComparison
+	comparisonEnd, comparableDate := completedComparisonEnd(end, current.Zone, time.Now())
+	if current.Consistent && comparableDate {
+		comparisonFrom := comparisonEnd.AddDate(0, 0, 1-days)
+		previousEnd := comparisonFrom.AddDate(0, 0, -1)
+		previousFrom := previousEnd.AddDate(0, 0, 1-days)
+		comparisonRows, loadErr := loadRows(tx, r, child, source, date(comparisonFrom), date(comparisonEnd))
+		if loadErr != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+		previousRows, loadErr := loadRows(tx, r, child, source, date(previousFrom), date(previousEnd))
+		if loadErr != nil {
+			writeError(w, 500, "INTERNAL_ERROR")
+			return
+		}
+		comparison = comparePeriods(observePeriod(comparisonRows), observePeriod(previousRows), days, previousFrom, previousEnd)
+		if comparison != nil {
+			comparison.CurrentFrom, comparison.CurrentTo = date(comparisonFrom), date(comparisonEnd)
+		}
+	}
 	quality := "partial"
 	if current.fullyObserved(days) {
 		quality = "complete"
@@ -220,5 +259,5 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 		}
 		recommendations = append(recommendations, map[string]any{"message": fmt.Sprintf("%s 이용 기록을 함께 살펴보고 어떤 활동이 재미있었는지 물어보세요.", topic.Keyword), "evidenceIds": topic.EvidenceIDs})
 	}
-	writeJSON(w, 200, map[string]any{"recommendations": recommendations, "source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
+	writeJSON(w, 200, map[string]any{"recommendations": recommendations, "source": source, "kind": period, "period": map[string]string{"from": date(from), "to": date(end)}, "coverage": map[string]any{"observedDays": len(current.Days), "expectedDays": days, "quality": quality}, "observedDurationMs": current.Total, "days": detail.Days, "categories": detail.Categories, "weeklyBuckets": detail.WeeklyBuckets, "topics": current.Topics, "comparison": comparison, "limits": []string{"앱 이용 통계만으로 앱 안의 콘텐츠나 자녀의 감정을 알 수 없습니다.", "기록이 없는 날짜를 사용 시간이 0인 날짜로 취급하지 않습니다."}})
 }
