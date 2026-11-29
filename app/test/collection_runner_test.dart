@@ -58,7 +58,7 @@ void main() {
       ),
       collector: ActivityCollector(
         DeviceBridge(android: true, channel: deviceChannel),
-        UsageBatchBuilder(publicApps: {}),
+        UsageBatchBuilder(),
       ),
       client: MockClient(
         (_) async => throw StateError('unexpected network request'),
@@ -100,7 +100,7 @@ void main() {
         ),
         collector: ActivityCollector(
           DeviceBridge(android: true, channel: deviceChannel),
-          UsageBatchBuilder(publicApps: {}),
+          UsageBatchBuilder(),
         ),
         client: MockClient(
           (_) async => http.Response(
@@ -180,7 +180,7 @@ void main() {
       ),
       collector: ActivityCollector(
         DeviceBridge(android: true, channel: deviceChannel),
-        UsageBatchBuilder(publicApps: {}),
+        UsageBatchBuilder(),
       ),
       client: MockClient(
         (_) async => http.Response(
@@ -260,7 +260,7 @@ void main() {
         ),
         collector: ActivityCollector(
           DeviceBridge(android: true, channel: deviceChannel),
-          UsageBatchBuilder(publicApps: {}),
+          UsageBatchBuilder(),
         ),
         client: MockClient((_) async => throw http.ClientException('offline')),
       );

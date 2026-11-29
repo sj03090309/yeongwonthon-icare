@@ -115,7 +115,7 @@ func (c *CodexAnalyzer) generateQuestions(ctx context.Context) (map[string]strin
 		return nil, errors.New("Codex working directory could not be created")
 	}
 	defer os.RemoveAll(dir)
-	topics := []string{minecraftTopic}
+	topics := []string{}
 	for _, category := range publicCategories {
 		topics = append(topics, category)
 	}

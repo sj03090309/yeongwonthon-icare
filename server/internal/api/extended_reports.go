@@ -49,7 +49,7 @@ func observePeriod(rows []usageRow) periodObservation {
 		if *row.DurationMs == 0 {
 			continue
 		}
-		keyword, category := publicTopic(row)
+		keyword, category := reportTopic(row)
 		key := category + "\x00" + keyword
 		if topics[key] == nil {
 			topics[key] = &extendedTopic{Keyword: keyword, Category: category, EvidenceIDs: []string{}}

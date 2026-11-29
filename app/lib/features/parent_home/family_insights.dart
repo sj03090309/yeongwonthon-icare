@@ -594,7 +594,7 @@ class _Usage extends StatelessWidget {
       if (parsed == null) continue;
       final date = _calendarDate(parsed);
       if (date.isBefore(first) || date.isAfter(last)) continue;
-      final app = item['appKey'] as String?;
+      final app = item['appName'] as String?;
       (byDay[date] ??= []).add((
         name: app?.isNotEmpty == true
             ? app!

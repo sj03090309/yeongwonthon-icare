@@ -59,7 +59,10 @@ jobs:
           cat build-without-api.log
           grep -q 'Release/profile builds require a valid HTTPS ICARE_API_BASE_URL' build-without-api.log
       - name: Build release with an API address
-        run: flutter build apk --release --no-pub --dart-define=ICARE_API_BASE_URL=https://api.example.com
+        run: |
+          flutter clean
+          flutter pub get
+          flutter build apk --release --no-pub --dart-define=ICARE_API_BASE_URL=https://api.example.com
       - name: Reject profile build without an API address
         run: |
           if flutter build apk --profile --no-pub > build-profile-without-api.log 2>&1; then

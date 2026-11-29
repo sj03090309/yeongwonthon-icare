@@ -25,21 +25,7 @@ Future<void> collectionWorker(List<String> args) async {
         childId: child,
         session: SecureSessionStore('$base#child'),
         bridge: CollectionBridge(base, child, scope: scope),
-        collector: ActivityCollector(
-          DeviceBridge(),
-          UsageBatchBuilder(
-            publicApps: const {
-              'com.google.android.youtube': PublicApp('YouTube', 'content'),
-              'com.google.android.apps.youtube.kids': PublicApp(
-                'YouTube Kids',
-                'content',
-              ),
-              'com.mojang.minecraftpe': PublicApp('Minecraft', 'game'),
-              'com.roblox.client': PublicApp('Roblox', 'game'),
-              'com.duolingo': PublicApp('Duolingo', 'education'),
-            },
-          ),
-        ),
+        collector: ActivityCollector(DeviceBridge(), UsageBatchBuilder()),
         client: client,
       ).run();
     }

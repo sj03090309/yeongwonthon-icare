@@ -101,7 +101,7 @@ func buildReportForDay(rows, history []usageRow, source string, end time.Time, h
 		if row.DurationMs == nil || *row.DurationMs == 0 {
 			continue
 		}
-		topic, category := publicTopic(row)
+		topic, category := reportTopic(row)
 		key := topic
 		g := groups[key]
 		if g == nil {

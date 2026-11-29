@@ -28,7 +28,7 @@ class ChildConnectionPage extends StatefulWidget {
 class _ChildConnectionPageState extends State<ChildConnectionPage>
     with WidgetsBindingObserver {
   late final DeviceBridge bridge = widget.deviceBridge ?? DeviceBridge();
-  static final batchBuilder = UsageBatchBuilder(publicApps: const {});
+  static final batchBuilder = UsageBatchBuilder();
   final accessCode = TextEditingController();
   final inviteCode = TextEditingController();
   final displayName = TextEditingController();
@@ -370,7 +370,9 @@ class _ChildConnectionPageState extends State<ChildConnectionPage>
                 ? null
                 : (value) => setState(() => consent = value ?? false),
             title: const Text('앱 이용 통계 수집에 동의해요'),
-            subtitle: const Text('앱별 사용시간과 날짜를 수집하며 대화 내용이나 입력한 글은 수집하지 않아요.'),
+            subtitle: const Text(
+              '사용한 앱의 이름, 분류, 사용시간과 날짜를 가족에게 공유해요. 대화 내용이나 입력한 글은 수집하지 않아요.',
+            ),
           ),
           FilledButton(
             onPressed: busy || !consent
