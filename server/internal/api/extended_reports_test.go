@@ -115,3 +115,24 @@ func TestExtendedReportRecommendationsUseObservedEvidence(t *testing.T) {
 		t.Fatalf("recommendations: %d %s (%v)", w.Code, w.Body, err)
 	}
 }
+
+func TestTopicChangesOnlyCompareCompleteMatchingPeriods(t *testing.T) {
+	date := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	rows := make([]usageRow, 0, 14)
+	for i := 0; i < 14; i++ {
+		n := int64(1000)
+		if i < 7 {
+			n = 2000
+		}
+		rows = append(rows, usageRow{ID: fmt.Sprintf("trend-%d", i), LocalDate: date.AddDate(0, 0, -i).Format("2006-01-02"), Category: "game", DurationMs: &n, Quality: "complete", fullDay: true, timeZone: "UTC"})
+	}
+	current, previous := observePeriod(rows[:7]), observePeriod(rows[7:])
+	comparison := comparePeriods(current, previous, 7, date.AddDate(0, 0, -13), date.AddDate(0, 0, -7))
+	if comparison == nil || len(comparison.TopicChanges) != 1 || comparison.TopicChanges[0].DurationDifferenceMs != 7000 {
+		t.Fatalf("comparison: %+v", comparison)
+	}
+	rows[0].Quality = "partial"
+	if comparePeriods(observePeriod(rows[:7]), previous, 7, date, date) != nil {
+		t.Fatal("partial period produced a trend")
+	}
+}

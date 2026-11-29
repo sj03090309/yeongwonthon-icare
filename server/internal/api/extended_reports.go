@@ -88,6 +88,53 @@ func (o periodObservation) fullyObserved(days int) bool {
 	return true
 }
 
+type topicChange struct {
+	Keyword              string `json:"keyword"`
+	Category             string `json:"category"`
+	CurrentDurationMs    int64  `json:"currentDurationMs"`
+	PreviousDurationMs   int64  `json:"previousDurationMs"`
+	DurationDifferenceMs int64  `json:"durationDifferenceMs"`
+}
+
+type periodComparison struct {
+	PreviousFrom         string        `json:"previousFrom"`
+	PreviousTo           string        `json:"previousTo"`
+	PreviousDurationMs   int64         `json:"previousDurationMs"`
+	DurationDifferenceMs int64         `json:"durationDifferenceMs"`
+	TopicChanges         []topicChange `json:"topicChanges"`
+}
+
+func comparePeriods(current, previous periodObservation, days int, previousFrom, previousTo time.Time) *periodComparison {
+	if !current.fullyObserved(days) || !previous.fullyObserved(days) || current.Zone != previous.Zone {
+		return nil
+	}
+	changes := map[string]*topicChange{}
+	for _, topic := range previous.Topics {
+		key := topic.Category + "\x00" + topic.Keyword
+		changes[key] = &topicChange{Keyword: topic.Keyword, Category: topic.Category, PreviousDurationMs: topic.DurationMs}
+	}
+	for _, topic := range current.Topics {
+		key := topic.Category + "\x00" + topic.Keyword
+		if changes[key] == nil {
+			changes[key] = &topicChange{Keyword: topic.Keyword, Category: topic.Category}
+		}
+		changes[key].CurrentDurationMs = topic.DurationMs
+	}
+	result := &periodComparison{PreviousFrom: previousFrom.Format("2006-01-02"), PreviousTo: previousTo.Format("2006-01-02"), PreviousDurationMs: previous.Total, DurationDifferenceMs: current.Total - previous.Total, TopicChanges: []topicChange{}}
+	for _, change := range changes {
+		change.DurationDifferenceMs = change.CurrentDurationMs - change.PreviousDurationMs
+		result.TopicChanges = append(result.TopicChanges, *change)
+	}
+	sort.Slice(result.TopicChanges, func(i, j int) bool {
+		a, b := result.TopicChanges[i], result.TopicChanges[j]
+		if a.Category != b.Category {
+			return a.Category < b.Category
+		}
+		return a.Keyword < b.Keyword
+	})
+	return result
+}
+
 func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.role(w, r, "parent")
 	if !ok {
@@ -158,10 +205,7 @@ func (s *Server) extendedReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, previous := observePeriod(currentRows), observePeriod(previousRows)
-	var comparison any
-	if current.fullyObserved(days) && previous.fullyObserved(days) && current.Zone == previous.Zone {
-		comparison = map[string]any{"previousFrom": date(previousFrom), "previousTo": date(previousEnd), "previousDurationMs": previous.Total, "durationDifferenceMs": current.Total - previous.Total}
-	}
+	comparison := comparePeriods(current, previous, days, previousFrom, previousEnd)
 	quality := "partial"
 	if current.fullyObserved(days) {
 		quality = "complete"

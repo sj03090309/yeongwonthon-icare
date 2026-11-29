@@ -29,7 +29,7 @@ Map<String, Object?> _subscription(String plan) => {
   'monthlyPriceKrw': _prices[plan],
   'billingMode': 'simulated',
   'badge': plan == 'basic' ? null : plan,
-  'availableBenefits': ['subscription_badge'],
+  'availableBenefits': _goldBenefits,
   'entitlements': {
     'subscriptionBadge': plan != 'basic',
     'detailedInterests': plan != 'basic',
@@ -43,7 +43,7 @@ Map<String, Object?> _subscription(String plan) => {
 Map<String, Object?> _catalog() => {
   'billingMode': 'simulated',
   'currency': 'KRW',
-  'availableBenefits': ['subscription_badge'],
+  'availableBenefits': _goldBenefits,
   'plans': [
     for (final plan in _prices.entries)
       {
@@ -190,7 +190,7 @@ void main() {
 
     await change('BLUE', 'BLUE PASS 체험하기');
     await change('GOLD', 'GOLD PASS 체험하기');
-    expect(find.text('상세 월간 리포트 · 제공 예정'), findsOneWidget);
+    expect(find.text('상세 월간 리포트'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('GOLD 이용권'), findsOneWidget);

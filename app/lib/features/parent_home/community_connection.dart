@@ -432,6 +432,21 @@ class CommunityConnection extends ChangeNotifier {
         query: {'from': from, 'to': to, 'source': 'live'},
       );
 
+  Future<Map<String, dynamic>> extendedReport(
+    String child,
+    String period,
+    String end,
+  ) => _request(
+    'children/${Uri.encodeComponent(child)}/reports/extended',
+    query: {'source': 'live', 'period': period, 'end': end},
+  );
+
+  Future<Map<String, dynamic>> multiChildReport(String period, String end) =>
+      _request(
+        'reports/multi-child',
+        query: {'source': 'live', 'period': period, 'end': end},
+      );
+
   Future<Map<String, dynamic>> invite() async {
     final me = await profile();
     final family = me['family'] as _Json?;

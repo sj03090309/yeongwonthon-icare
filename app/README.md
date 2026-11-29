@@ -6,6 +6,7 @@ Android와 iOS 부모 앱은 `app/lib`의 Flutter 화면과 테마를 공유한�
 
 - **홈**은 로그인한 보호자의 가족을 조회한다. 선택한 자녀의 최신 리포트에서 관심사와 관측 기간을 읽고, 관심사를 펼치면 설명이 나온다. 서버가 보낸 대화 질문은 관심사 목록 아래 밝은 ‘오늘 건넬 질문’ 카드 한 곳에 표시한다.
 - **분석**은 오늘을 포함한 최근 7일의 합계와 일별 흐름을 요약 카드에 보여준다. 날짜별 이용 기록에서는 최근 7일을 먼저 표시하고 ‘달력 보기’에서 월 달력을 연다. 하루나 기간을 선택하면 앱별 이용시간과 합계를 볼 수 있다. ‘사용 목표’에서 시간·분 휠을 돌려 하루 목표를 확인하고 저장한다. [DesignBookmark Date range](https://designbookmark.com/motion#db-date-range) · [Kokonut UI Wheel Picker](https://kokonutui.com/docs/inputs/wheel-picker)
+- **확장 분석**은 BLUE 이상에 주간, GOLD에 월간 및 다자녀 분석을 제공한다. 관측한 날짜와 관심 분류, 근거에 연결된 대화 제안을 표시하며, 비교 가능한 완전 관측이 부족하면 기간별 변화를 표시하지 않는다.
 - **커뮤니티**는 서버에 공개된 글과 댓글을 표시한다. 검색은 불러온 글의 제목, 작성자, 주제를 대상으로 한다. 글과 댓글은 각각의 더보기 메뉴에서 신고할 수 있으며, 일시적인 갱신 실패에는 같은 계정의 최근 내용을 다시 보여준다. [API 연결 방법](../admin_server/README.md)
 - **내 정보 → 플랜 비교**에서 BASIC, BLUE, GOLD의 월 표시 가격과 혜택을 바꿔 본다. 가상 구독이 활성화된 환경에서는 확인 화면에서 실제 청구 금액 0원을 확인하고 변경할 수 있다. 계정의 구독 상태는 서버에서 읽는다. [구독 명세](../docs/docs/06_Business_Model_and_Billing.md) · [DesignBookmark Plan switch](https://designbookmark.com/motion#db-plan-switch)
 - **홈 · 분석 · 커뮤니티 · 내 정보**는 하단 리퀴드 글래스 탭으로 이동한다. 부모 앱은 Pretendard Variable을 내장해 오프라인에서도 같은 서체와 시스템 글자 배율을 사용한다. [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9) · [글꼴 라이선스](assets/type/Pretendard-OFL.txt)
@@ -43,6 +44,7 @@ Flutter 3.50.1과 Dart 3.14를 사용한다. Android 10(API 29) 이상과 iOS 15
 |---|---|---|
 | 홈 | `GET /v1/me` → `GET /v1/children/{id}/reports/latest?source=live` | 연결된 자녀, 관심사·설명, 질문, 관측 기간과 리포트 상태 |
 | 분석 | `GET /v1/me` → `GET /v1/children/{id}/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&source=live` | `localDate`, 앱 키 또는 분류, `durationMs` |
+| 확장 분석 | `GET /v1/children/{id}/reports/extended`, `GET /v1/reports/multi-child` | 주간·월간 관측, 조건을 만족한 기간별 비교, 자녀별 분석 |
 | 커뮤니티 | `GET /v1/posts?source=live` → `GET /v1/posts/{id}?source=live` | 게시글 목록, 원문과 공개 댓글 |
 | I-CARE PASS | `GET /v1/billing/plans`, `GET /v1/me/subscription` | 서버 상품 카탈로그와 보호자 계정의 현재 구독 |
 
