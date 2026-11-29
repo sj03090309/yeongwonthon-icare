@@ -31,13 +31,15 @@ class FamilyLinkQr extends StatelessWidget {
   final String code;
 
   @override
-  Widget build(BuildContext context) => QrImageView(
-    data: encodeFamilyLinkQr(code),
-    version: QrVersions.auto,
-    size: 180,
-    padding: const EdgeInsets.all(24),
-    backgroundColor: Colors.white,
-    semanticsLabel: '가족 연결 QR 코드',
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 180,
+    child: QrImageView(
+      data: encodeFamilyLinkQr(code),
+      version: QrVersions.auto,
+      padding: const EdgeInsets.all(24),
+      backgroundColor: Colors.white,
+      semanticsLabel: '가족 연결 QR 코드',
+    ),
   );
 }
 
